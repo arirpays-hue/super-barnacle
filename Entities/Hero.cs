@@ -365,7 +365,7 @@ public sealed class Hero
         {
             sb.Draw(px, new Rectangle(x + dir * 4, headY - 20, 8, 26), new Color(65, 70, 78));
             if (ShootAnimTimer > 0.06f)
-                sb.Draw(px, new Rectangle(x + dir * 2, headY - 34, 14, 14), Color.OrangeYellow);
+                sb.Draw(px, new Rectangle(x + dir * 2, headY - 34, 14, 14), Color.Gold);
         }
         else
         {
