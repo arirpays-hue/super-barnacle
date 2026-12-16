@@ -12,7 +12,7 @@ namespace MetalSlugCSharp.Entities;
 /// - Row 2 (0..9): 10-frame Legs (smooth run stride, crouch kneel, mid-air tuck)
 /// - Row 1 (0..8): Torso / Vest (swaps to heavy ammo-bandolier vest when holding heavy weapons!)
 /// - Row 0 (0..8): Expressive Head (idle focus, battle grit, shout on hit/grenade, victory grin!)
-/// - Rows 0..2 (9..18): Separate Shoulder-Pivoted Arm & Hand ALREADY GRIPPING EACH WEAPON
+/// - Rows 0..2 (9..18): Separate Shoulder-Pivoted Arm and Hand ALREADY GRIPPING EACH WEAPON
 ///   (Handgun, Heavy MG, Shotgun, Rocket Launcher, Flamethrower, Combat Knife, Grenade)!
 /// </summary>
 public sealed class Hero
@@ -298,7 +298,7 @@ public sealed class Hero
             {
                 CurrentWeapon = WeaponType.Handgun;
                 Ammo = -1;
-                spawnPopup(Pos + new Vector2(0, -108), "OUT OF AMMO! [P]", Color.LightSkyBlue, 2);
+                spawnPopup(Pos + new Vector2(0, -108), "OUT OF AMMO! [P]", Color.LightSkyBlue);
             }
         }
     }
