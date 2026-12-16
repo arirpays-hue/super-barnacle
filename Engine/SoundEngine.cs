@@ -5,7 +5,6 @@ namespace MetalSlugCSharp.Engine;
 
 /// <summary>
 /// Pure-C# procedural 16-bit Neo-Geo style arcade SFX synthesizer.
-/// Generates authentic gunshots, explosions, funny rebel panic yelps, and pickup fanfare in memory.
 /// </summary>
 public sealed class SoundEngine : IDisposable
 {
@@ -24,6 +23,9 @@ public sealed class SoundEngine : IDisposable
     private readonly SoundEffect? _enemyHit;
     private readonly SoundEffect? _powRescue;
     private readonly SoundEffect? _pickup;
+    private readonly SoundEffect? _extraLife;
+    private readonly SoundEffect? _heal;
+    private readonly SoundEffect? _bossCharge;
     private readonly SoundEffect? _jump;
     private readonly SoundEffect? _grenadeToss;
 
@@ -32,17 +34,20 @@ public sealed class SoundEngine : IDisposable
         try
         {
             _handgun = BuildNoiseBurst(0.09f, 520f, 160f, 0.55f);
-            _machineGun = BuildNoiseBurst(0.06f, 700f, 220f, 0.45f);
-            _shotgun = BuildNoiseBurst(0.22f, 260f, 55f, 0.85f);
+            _machineGun = BuildNoiseBurst(0.06f, 700f, 220f, 0.42f);
+            _shotgun = BuildNoiseBurst(0.24f, 240f, 50f, 0.85f);
             _rocket = BuildSweep(0.32f, 240f, 90f, 0.55f, noiseMix: 0.45f);
-            _flame = BuildNoiseBurst(0.16f, 180f, 95f, 0.40f);
+            _flame = BuildNoiseBurst(0.16f, 180f, 95f, 0.38f);
             _knife = BuildSweep(0.08f, 1400f, 350f, 0.40f, noiseMix: 0.35f);
-            _explosion = BuildExplosion(0.45f, 0.80f);
+            _explosion = BuildExplosion(0.45f, 0.78f);
             _bigExplosion = BuildExplosion(0.90f, 0.95f);
             _panicYelp = BuildCartoonYelp();
-            _enemyHit = BuildSweep(0.11f, 420f, 120f, 0.45f, noiseMix: 0.25f);
+            _enemyHit = BuildSweep(0.10f, 420f, 120f, 0.42f, noiseMix: 0.25f);
             _powRescue = BuildArpeggio(new[] { 523.25f, 659.25f, 783.99f, 1046.50f }, 0.065f, 0.45f);
             _pickup = BuildArpeggio(new[] { 440f, 554.37f, 659.25f, 880f }, 0.055f, 0.42f);
+            _extraLife = BuildArpeggio(new[] { 523.25f, 659.25f, 783.99f, 1046.50f, 1318.51f, 1567.98f }, 0.07f, 0.52f);
+            _heal = BuildArpeggio(new[] { 392f, 523.25f, 659.25f }, 0.06f, 0.44f);
+            _bossCharge = BuildSweep(0.45f, 160f, 640f, 0.36f, noiseMix: 0.15f);
             _jump = BuildSweep(0.12f, 240f, 520f, 0.30f, noiseMix: 0.0f);
             _grenadeToss = BuildSweep(0.14f, 480f, 280f, 0.28f, noiseMix: 0.05f);
         }
@@ -64,6 +69,9 @@ public sealed class SoundEngine : IDisposable
     public void PlayEnemyHit() => Play(_enemyHit, 0.38f, 0.15f);
     public void PlayPowRescue() => Play(_powRescue, 0.55f, 0.0f);
     public void PlayPickup() => Play(_pickup, 0.55f, 0.0f);
+    public void PlayExtraLife() => Play(_extraLife, 0.65f, 0.0f);
+    public void PlayHeal() => Play(_heal, 0.55f, 0.0f);
+    public void PlayBossCharge() => Play(_bossCharge, 0.45f, 0.04f);
     public void PlayJump() => Play(_jump, 0.30f, 0.08f);
     public void PlayGrenadeToss() => Play(_grenadeToss, 0.35f, 0.06f);
 
@@ -72,7 +80,7 @@ public sealed class SoundEngine : IDisposable
         if (Muted || sfx == null) return;
         float pitch = pitchJitter > 0f ? ((float)Random.Shared.NextDouble() * 2f - 1f) * pitchJitter : 0f;
         try { sfx.Play(Math.Clamp(volume, 0f, 1f), Math.Clamp(pitch, -0.9f, 0.9f), 0f); }
-        catch { /* ignore audio errors */ }
+        catch { }
     }
 
     private static SoundEffect BuildNoiseBurst(float duration, float startFreq, float endFreq, float amp)
@@ -193,6 +201,9 @@ public sealed class SoundEngine : IDisposable
         _enemyHit?.Dispose();
         _powRescue?.Dispose();
         _pickup?.Dispose();
+        _extraLife?.Dispose();
+        _heal?.Dispose();
+        _bossCharge?.Dispose();
         _jump?.Dispose();
         _grenadeToss?.Dispose();
     }
