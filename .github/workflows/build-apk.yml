@@ -19,10 +19,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup .NET 8 SDK
+      - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
+
+      - name: Pin .NET 10 SDK (ignore preinstalled .NET 11)
+        shell: bash
+        run: |
+          echo '{"sdk":{"version":"10.0.100","rollForward":"latestMinor"}}' > global.json
+          dotnet --version
 
       - name: Install .NET Android Workload
         run: dotnet workload install android
@@ -60,7 +66,7 @@ jobs:
           STORE_PASS: ${{ secrets.STORE_PASS || 'metalslug123' }}
         run: |
           dotnet publish MetalSlugAndroid.csproj \
-            -f net8.0-android \
+            -f net10.0-android \
             -c Release \
             -p:AndroidPackageFormat=apk \
             -p:AndroidCreatePackagePerAbi=false \
@@ -74,9 +80,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p out_apk
-          find bin/Release/net8.0-android -name "*-Signed.apk" -exec cp {} out_apk/MetalSlugCSharp-Signed.apk \;
+          find bin/Release/net10.0-android -name "*-Signed.apk" -exec cp {} out_apk/MetalSlugCSharp-Signed.apk \;
           if [ ! -f out_apk/MetalSlugCSharp-Signed.apk ]; then
-            find bin/Release/net8.0-android -name "*.apk" -exec cp {} out_apk/ \;
+            find bin/Release/net10.0-android -name "*.apk" -exec cp {} out_apk/ \;
           fi
           ls -lh out_apk/
 
