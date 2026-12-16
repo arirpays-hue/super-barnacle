@@ -6,6 +6,15 @@ using MetalSlugCSharp.Engine;
 
 namespace MetalSlugCSharp.Entities;
 
+/// <summary>
+/// V5 TRUE MODULAR HERO:
+/// Assembled live from 4 synchronized separate body parts in modular_characters_spritesheet.png:
+/// - Row 2 (0..9): 10-frame Legs (smooth run stride, crouch kneel, mid-air tuck)
+/// - Row 1 (0..8): Torso / Vest (swaps to heavy ammo-bandolier vest when holding heavy weapons!)
+/// - Row 0 (0..8): Expressive Head (idle focus, battle grit, shout on hit/grenade, victory grin!)
+/// - Rows 0..2 (9..18): Separate Shoulder-Pivoted Arm & Hand ALREADY GRIPPING EACH WEAPON
+///   (Handgun, Heavy MG, Shotgun, Rocket Launcher, Flamethrower, Combat Knife, Grenade)!
+/// </summary>
 public sealed class Hero
 {
     public Vector2 Pos;
@@ -15,17 +24,19 @@ public sealed class Hero
     public bool Crouching;
     public bool AimingUp;
     public bool AimingDownAir;
+    public bool CelebratingVictory;
+    public bool InsideSlugTank;
     public Vector2 LastAimDir = Vector2.UnitX;
 
     public WeaponType CurrentWeapon = WeaponType.Handgun;
     public int Ammo = -1;
     public int Grenades = 12;
 
-    // Upgraded Health + Extra Life System!
     public int Hp = 3;
     public const int MaxHp = 3;
     public int Lives = 3;
     public const int MaxLives = 6;
+    public float DamageFlashTimer;
 
     public int Score = 0;
     public int NextLifeScoreThreshold = 10000;
@@ -39,9 +50,9 @@ public sealed class Hero
     public float ShootAnimTimer;
     public float RecoilOffset;
     public float AnimTimer;
+    public float RunCycleTimer;
     public float DustTimer;
 
-    // Smooth squash-and-stretch animation polish
     public float VisualScaleX = 1f;
     public float VisualScaleY = 1f;
     private bool _wasOnGround = true;
@@ -54,29 +65,25 @@ public sealed class Hero
     private const float Gravity = 1520f;
 
     public Rectangle Hitbox => Crouching
-        ? new Rectangle((int)Pos.X - 18, (int)Pos.Y - 46, 36, 46)
-        : new Rectangle((int)Pos.X - 18, (int)Pos.Y - 82, 36, 82);
+        ? new Rectangle((int)Pos.X - 18, (int)Pos.Y - 48, 36, 48)
+        : new Rectangle((int)Pos.X - 18, (int)Pos.Y - 84, 36, 84);
 
     public Rectangle KnifeHitbox => FacingRight
-        ? new Rectangle((int)Pos.X + 8, (int)Pos.Y - 82, 62, 72)
-        : new Rectangle((int)Pos.X - 70, (int)Pos.Y - 82, 62, 72);
+        ? new Rectangle((int)Pos.X + 8, (int)Pos.Y - 82, 64, 72)
+        : new Rectangle((int)Pos.X - 72, (int)Pos.Y - 82, 64, 72);
 
-    public Hero(Vector2 startPos)
-    {
-        Pos = startPos;
-    }
+    public Hero(Vector2 startPos) => Pos = startPos;
 
     public void GiveWeapon(WeaponType type)
     {
-        CurrentWeapon = type;
-        Ammo = type switch
+        int added = WeaponSpecs.InitialAmmo(type);
+        if (CurrentWeapon == type && Ammo >= 0 && added > 0)
+            Ammo += added;
+        else
         {
-            WeaponType.HeavyMachine => 220,
-            WeaponType.Shotgun => 35,
-            WeaponType.RocketLauncher => 25,
-            WeaponType.FlameShot => 35,
-            _ => -1
-        };
+            CurrentWeapon = type;
+            Ammo = added;
+        }
     }
 
     public string WeaponShortCode => CurrentWeapon switch
@@ -87,6 +94,8 @@ public sealed class Hero
         WeaponType.FlameShot => "[F] FLAME",
         _ => "[P] HANDGUN"
     };
+
+    public string AmmoDisplayText => Ammo < 0 ? "INF" : $"{Ammo:D3}";
 
     public void Update(
         float dt,
@@ -99,18 +108,23 @@ public sealed class Hero
         Action<Vector2, bool> spawnGrenade,
         Func<Rectangle, bool> tryKnifeStrike,
         Action<Vector2, Vector2, Color, float> spawnParticle,
+        Action<Vector2, bool, float> spawnDustPuff,
+        Action<Vector2, string, Color> spawnPopup,
         SoundEngine sfx)
     {
         AnimTimer += dt;
         if (InvulnTimer > 0f) InvulnTimer -= dt;
         if (HitFlashTimer > 0f) HitFlashTimer -= dt;
+        if (DamageFlashTimer > 0f) DamageFlashTimer -= dt;
         if (FireCooldown > 0f) FireCooldown -= dt;
         if (GrenadeCooldown > 0f) GrenadeCooldown -= dt;
         if (KnifeTimer > 0f) KnifeTimer -= dt;
         if (ShootAnimTimer > 0f) ShootAnimTimer -= dt;
-        RecoilOffset = MathHelper.Lerp(RecoilOffset, 0f, Math.Clamp(dt * 18f, 0f, 1f));
+        RecoilOffset = MathHelper.Lerp(RecoilOffset, 0f, Math.Clamp(dt * 22f, 0f, 1f));
         VisualScaleX = MathHelper.Lerp(VisualScaleX, 1f, Math.Clamp(dt * 12f, 0f, 1f));
         VisualScaleY = MathHelper.Lerp(VisualScaleY, 1f, Math.Clamp(dt * 12f, 0f, 1f));
+
+        if (InsideSlugTank) return;
 
         Crouching = OnGround && input.Down;
         AimingUp = input.Up && !Crouching;
@@ -120,7 +134,6 @@ public sealed class Hero
         if (input.Left) { moveDir -= 1f; FacingRight = false; }
         if (input.Right) { moveDir += 1f; FacingRight = true; }
 
-        // Keep aim direction always up-to-date so the held weapon rotates smoothly!
         if (AimingDownAir)
             LastAimDir = new Vector2(0f, 1f);
         else if (AimingUp && MathF.Abs(moveDir) > 0.1f)
@@ -133,16 +146,16 @@ public sealed class Hero
         float speed = Crouching ? CrouchSpeed : MoveSpeed;
         Vel.X = moveDir * speed;
 
-        if (OnGround && MathF.Abs(Vel.X) > 30f && !Crouching)
+        if (MathF.Abs(Vel.X) > 20f)
+            RunCycleTimer += dt * (Crouching ? 8f : 14f);
+
+        if (OnGround && MathF.Abs(Vel.X) > 40f && !Crouching)
         {
             DustTimer -= dt;
             if (DustTimer <= 0f)
             {
-                DustTimer = 0.08f;
-                spawnParticle(
-                    Pos + new Vector2(FacingRight ? -18 : 18, -4),
-                    new Vector2(-moveDir * 55f, -45f - Random.Shared.Next(30)),
-                    new Color(220, 198, 162), 6f);
+                DustTimer = 0.16f;
+                spawnDustPuff(Pos + new Vector2(FacingRight ? -18 : 18, 0), !FacingRight, 0.75f);
             }
         }
 
@@ -159,6 +172,7 @@ public sealed class Hero
                 OnGround = false;
                 VisualScaleX = 0.88f;
                 VisualScaleY = 1.14f;
+                spawnDustPuff(Pos, !FacingRight, 0.9f);
                 sfx.PlayJump();
             }
         }
@@ -173,15 +187,12 @@ public sealed class Hero
         {
             foreach (var p in platforms)
             {
-                if (Pos.X + 16 >= p.Rect.Left && Pos.X - 16 <= p.Rect.Right)
+                if (Pos.X + 16 >= p.Rect.Left && Pos.X - 16 <= p.Rect.Right && prevY <= p.Rect.Top + 8 && Pos.Y >= p.Rect.Top)
                 {
-                    if (prevY <= p.Rect.Top + 8 && Pos.Y >= p.Rect.Top)
-                    {
-                        Pos.Y = p.Rect.Top;
-                        Vel.Y = 0f;
-                        OnGround = true;
-                        break;
-                    }
+                    Pos.Y = p.Rect.Top;
+                    Vel.Y = 0f;
+                    OnGround = true;
+                    break;
                 }
             }
         }
@@ -192,13 +203,11 @@ public sealed class Hero
             OnGround = true;
         }
 
-        // Smooth landing squash + dust puff
         if (OnGround && !_wasOnGround)
         {
             VisualScaleX = 1.14f;
             VisualScaleY = 0.87f;
-            for (int i = 0; i < 4; i++)
-                spawnParticle(Pos + new Vector2(Random.Shared.Next(-16, 16), -4), new Vector2(Random.Shared.Next(-70, 70), -35f), new Color(215, 192, 154), 5f);
+            spawnDustPuff(Pos, !FacingRight, 1.0f);
         }
         _wasOnGround = OnGround;
 
@@ -217,7 +226,7 @@ public sealed class Hero
             }
             else
             {
-                FireWeapon(spawnShot, spawnParticle, sfx);
+                FireWeapon(spawnShot, spawnParticle, spawnPopup, sfx);
             }
         }
 
@@ -225,41 +234,51 @@ public sealed class Hero
         {
             Grenades--;
             GrenadeCooldown = 0.38f;
-            Vector2 handPos = Pos + new Vector2(FacingRight ? 20 : -20, Crouching ? -34 : -60);
+            Vector2 handPos = GetShoulderPivot() + LastAimDir * 22f;
             spawnGrenade(handPos, FacingRight);
             sfx.PlayGrenadeToss();
         }
 
-        if (KnifeTimer > 0f)
-            AnimState = HeroAnimState.KnifeSlash;
-        else if (!OnGround)
-            AnimState = HeroAnimState.Jump;
-        else if (Crouching)
-            AnimState = HeroAnimState.Crouch;
-        else if (ShootAnimTimer > 0f && MathF.Abs(Vel.X) < 10f)
-            AnimState = AimingUp ? HeroAnimState.ShootUp : HeroAnimState.ShootForward;
-        else if (MathF.Abs(Vel.X) > 10f)
-            AnimState = HeroAnimState.Run;
-        else
-            AnimState = AimingUp ? HeroAnimState.ShootUp : HeroAnimState.Idle;
+        if (CelebratingVictory) AnimState = HeroAnimState.VictoryDance;
+        else if (KnifeTimer > 0f) AnimState = HeroAnimState.KnifeSlash;
+        else if (!OnGround) AnimState = HeroAnimState.Jump;
+        else if (Crouching) AnimState = HeroAnimState.Crouch;
+        else if (ShootAnimTimer > 0f && MathF.Abs(Vel.X) < 10f) AnimState = AimingUp ? HeroAnimState.ShootUp : HeroAnimState.ShootForward;
+        else if (MathF.Abs(Vel.X) > 10f) AnimState = HeroAnimState.Run;
+        else AnimState = AimingUp ? HeroAnimState.ShootUp : HeroAnimState.Idle;
+    }
+
+    public Vector2 GetShoulderPivot()
+    {
+        float bob = AnimState == HeroAnimState.Run ? MathF.Sin(RunCycleTimer * 1.4f) * 3.5f : MathF.Sin(AnimTimer * 5f) * 1.2f;
+        float yOff = Crouching ? -36f : -56f;
+        float xOff = FacingRight ? 3f : -3f;
+        return Pos + new Vector2(xOff, yOff + bob) - LastAimDir * RecoilOffset;
     }
 
     private void FireWeapon(
         Action<Vector2, Vector2, WeaponType> spawnShot,
         Action<Vector2, Vector2, Color, float> spawnParticle,
+        Action<Vector2, string, Color> spawnPopup,
         SoundEngine sfx)
     {
         Vector2 dir = LastAimDir;
-        float weaponLen = CurrentWeapon == WeaponType.Handgun ? 34f : 50f;
-        Vector2 handAnchor = GetWeaponAnchor();
-        Vector2 muzzle = handAnchor + dir * weaponLen;
+        float barrelLen = CurrentWeapon switch
+        {
+            WeaponType.Handgun => 34f,
+            WeaponType.RocketLauncher => 54f,
+            WeaponType.FlameShot => 52f,
+            _ => 48f
+        };
+        Vector2 shoulder = GetShoulderPivot();
+        Vector2 muzzle = shoulder + dir * barrelLen;
 
         spawnShot(muzzle, dir, CurrentWeapon);
         ShootAnimTimer = 0.16f;
-        RecoilOffset = CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.RocketLauncher ? 10f : 5f;
+        RecoilOffset = CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.RocketLauncher ? 8f : 4f;
 
         spawnParticle(
-            handAnchor + new Vector2(FacingRight ? -4 : 4, -4),
+            shoulder + dir * 18f,
             new Vector2((FacingRight ? -85f : 85f) + Random.Shared.Next(-25, 25), -180f - Random.Shared.Next(50)),
             Color.Gold, 4f);
 
@@ -275,33 +294,33 @@ public sealed class Hero
         if (Ammo > 0)
         {
             Ammo--;
-            if (Ammo == 0)
+            if (Ammo <= 0)
             {
                 CurrentWeapon = WeaponType.Handgun;
                 Ammo = -1;
+                spawnPopup(Pos + new Vector2(0, -108), "OUT OF AMMO! [P]", Color.LightSkyBlue, 2);
             }
         }
     }
 
-    public Vector2 GetWeaponAnchor()
-    {
-        float yOff = Crouching ? -36f : (AimingUp ? -74f : -58f);
-        float xOff = FacingRight ? 10f : -10f;
-        return Pos + new Vector2(xOff, yOff) - LastAimDir * RecoilOffset;
-    }
-
-    /// <summary>
-    /// Returns true if hit was registered; out lostLife is true only when HP reaches 0!
-    /// </summary>
-    public bool TakeHit(SoundEngine sfx, out bool lostLife)
+    public bool TakeHit(float hitDirX, Action<Vector2, Vector2, Color, float> spawnParticle, SoundEngine sfx, out bool lostLife)
     {
         lostLife = false;
-        if (InvulnTimer > 0f) return false;
+        if (InvulnTimer > 0f || InsideSlugTank) return false;
 
         Hp--;
-        HitFlashTimer = 0.18f;
-        Vel.Y = -220f;
+        HitFlashTimer = 0.20f;
+        DamageFlashTimer = 0.28f;
+
+        float pushX = MathF.Abs(hitDirX) > 0.01f ? MathF.Sign(hitDirX) * 150f : (FacingRight ? -130f : 130f);
+        Vel.X = pushX * 0.45f;
+        Vel.Y = -230f;
+        VisualScaleX = 1.18f;
+        VisualScaleY = 0.84f;
         sfx.PlayEnemyHit();
+
+        for (int i = 0; i < 10; i++)
+            spawnParticle(Pos + new Vector2(0, -45), new Vector2(pushX + Random.Shared.Next(-110, 110), -220f - Random.Shared.Next(90)), i % 2 == 0 ? Color.Red : Color.Yellow, 5f);
 
         if (Hp <= 0)
         {
@@ -311,216 +330,156 @@ public sealed class Hero
             InvulnTimer = 2.6f;
             Grenades = Math.Max(Grenades, 8);
             if (Lives > 0 && CurrentWeapon != WeaponType.Handgun)
-            {
-                // Keep half ammo on respawn so boss fights feel fair!
                 Ammo = Math.Max(10, Ammo / 2);
-            }
         }
         else
         {
             InvulnTimer = 1.45f;
         }
-
         return true;
     }
 
-    public void Heal(int amount)
-    {
-        Hp = Math.Min(MaxHp, Hp + amount);
-    }
+    public void Heal(int amount) => Hp = Math.Min(MaxHp, Hp + amount);
 
     public void Draw(SpriteBatch sb, SpriteAtlasManager atlas)
     {
-        if (InvulnTimer > 0f && ((int)(InvulnTimer * 16) % 2 == 0))
-            return;
+        if (InsideSlugTank) return;
+        if (InvulnTimer > 0f && ((int)(InvulnTimer * 16) % 2 == 0)) return;
 
         bool flip = !FacingRight;
-        Color tint = HitFlashTimer > 0f ? new Color(255, 200, 175) : Color.White;
-
-        // Ground shadow
+        Color tint = HitFlashTimer > 0f ? new Color(255, 195, 165) : Color.White;
         sb.Draw(atlas.Pixel, new Rectangle((int)Pos.X - 24, (int)Pos.Y - 4, 48, 7), Color.Black * 0.32f);
 
-        bool drewNanoHero = false;
-        if (atlas.UsingNanoBananaHero)
+        // Victory Dance full animated sequence (Row 4 cols 13..17 of modular_characters!)
+        if (CelebratingVictory && atlas.HasChars && atlas.CharRows[4].Count >= 18)
         {
-            int row = 0;
-            int frame = 0;
-            float targetH = 104f;
-
-            switch (AnimState)
-            {
-                case HeroAnimState.Idle:
-                    row = 0;
-                    frame = (int)(AnimTimer * 8f) % Math.Max(1, atlas.HeroRows[0].Count);
-                    break;
-                case HeroAnimState.Run:
-                    row = 1;
-                    frame = (int)(AnimTimer * 15f) % Math.Max(1, atlas.HeroRows[1].Count);
-                    break;
-                case HeroAnimState.Jump:
-                    row = 2;
-                    frame = Vel.Y < 0 ? 1 : 3;
-                    break;
-                case HeroAnimState.Crouch:
-                    row = 2;
-                    int r2Count = atlas.HeroRows[2].Count;
-                    frame = Math.Abs(Vel.X) > 10f ? r2Count - 1 : Math.Max(0, r2Count - 2);
-                    targetH = 78f;
-                    break;
-                case HeroAnimState.ShootForward:
-                    row = 3;
-                    frame = (int)(AnimTimer * 16f) % 2;
-                    break;
-                case HeroAnimState.ShootUp:
-                    row = 3;
-                    frame = 2 + ((int)(AnimTimer * 12f) % 2);
-                    break;
-                case HeroAnimState.KnifeSlash:
-                    row = 3;
-                    int slashStep = (int)((1f - KnifeTimer / 0.24f) * 4f);
-                    frame = Math.Clamp(4 + slashStep, 4, atlas.HeroRows[3].Count - 1);
-                    break;
-            }
-
-            drewNanoHero = SpriteAtlasManager.DrawSheetFrame(
-                sb, atlas.HeroSheet, atlas.HeroRows, row, frame, Pos, targetH, flip, tint, VisualScaleX, VisualScaleY);
+            int vf = 13 + ((int)(AnimTimer * 8f) % 5);
+            SpriteAtlasManager.DrawFoot(sb, atlas.CharSheet, SpriteAtlasManager.GetRect(atlas.CharRows, 4, vf), Pos, 108f, flip, tint);
+            return;
         }
 
-        if (!drewNanoHero)
+        // TRUE 4-PART MODULAR HERO ASSEMBLY (Legs + Torso + Expressive Head + Shoulder-Pivoted Weapon Arm!)
+        if (atlas.HasChars)
         {
-            DrawProceduralCommando(sb, atlas.Pixel);
+            DrawModularHeroRig(sb, atlas, flip, tint);
+            return;
         }
 
-        // DYNAMICALLY EQUIPPED WEAPON IN HERO'S HANDS! (Always visible when holding [H], [S], [R], [F]!)
-        if (KnifeTimer <= 0f)
-        {
-            DrawEquippedWeaponOverlay(sb, atlas);
-        }
+        DrawProceduralFallback(sb, atlas.Pixel);
     }
 
-    private void DrawEquippedWeaponOverlay(SpriteBatch sb, SpriteAtlasManager atlas)
+    private void DrawModularHeroRig(SpriteBatch sb, SpriteAtlasManager atlas, bool flip, Color tint)
     {
-        Vector2 anchor = GetWeaponAnchor();
+        float bob = AnimState == HeroAnimState.Run ? MathF.Sin(RunCycleTimer * 1.4f) * 3.5f : MathF.Sin(AnimTimer * 5f) * 1.2f;
+        float crouchDrop = Crouching ? 20f : 0f;
+
+        // 1. LAYER 1 — SEPARATE 10-FRAME LEGS (Row 2, cols 0..9)
+        int legCol;
+        if (!OnGround)
+            legCol = Vel.Y < 0 ? 2 : 3;
+        else if (Crouching)
+            legCol = MathF.Abs(Vel.X) > 10f ? (5 + ((int)(RunCycleTimer) % 2)) : 5;
+        else if (MathF.Abs(Vel.X) > 15f)
+            legCol = (int)RunCycleTimer % 5; // 5-frame smooth run cycle (cols 0..4)
+        else
+            legCol = 7; // sturdy standing stance
+
+        float legH = Crouching ? 34f : 42f;
+        SpriteAtlasManager.DrawFoot(
+            sb, atlas.CharSheet, SpriteAtlasManager.GetRect(atlas.CharRows, 2, legCol),
+            Pos, legH, flip, tint, VisualScaleX, VisualScaleY);
+
+        // 2. LAYER 2 — SEPARATE TORSO / TACTICAL VEST (Row 1, cols 0..8)
+        // Automatically upgrades to heavy ammo-bandolier vest when holding Heavy MG / Rocket / Shotgun!
+        int torsoCol = CurrentWeapon switch
+        {
+            WeaponType.HeavyMachine => 4,
+            WeaponType.RocketLauncher => 5,
+            WeaponType.FlameShot => 6,
+            _ => (MathF.Abs(Vel.X) > 15f ? 8 : 1)
+        };
+        Vector2 torsoPos = Pos + new Vector2(0, -34f + crouchDrop + bob);
+        SpriteAtlasManager.DrawFoot(
+            sb, atlas.CharSheet, SpriteAtlasManager.GetRect(atlas.CharRows, 1, torsoCol),
+            torsoPos, 38f, flip, tint, VisualScaleX, VisualScaleY);
+
+        // 3. LAYER 3 — SEPARATE EXPRESSIVE HEAD (Row 0, cols 0..8)
+        int headCol = HitFlashTimer > 0f ? 3
+            : (ShootAnimTimer > 0.04f ? 2
+            : (KnifeTimer > 0f ? 5
+            : 1));
+        Vector2 headPos = Pos + new Vector2(FacingRight ? 2f : -2f, -66f + crouchDrop + bob);
+        SpriteAtlasManager.DrawFoot(
+            sb, atlas.CharSheet, SpriteAtlasManager.GetRect(atlas.CharRows, 0, headCol),
+            headPos, 34f, flip, tint);
+
+        // 4. LAYER 4 — SEPARATE SHOULDER-PIVOTED ARM & HAND HOLDING THE CURRENT WEAPON!
+        Vector2 shoulder = GetShoulderPivot();
         float aimAngle = MathF.Atan2(LastAimDir.Y, LastAimDir.X);
-        bool flipVert = !FacingRight && MathF.Abs(LastAimDir.X) > 0.1f;
+        bool flipArmY = !FacingRight && MathF.Abs(LastAimDir.X) > 0.1f;
 
-        // 1. Draw Nano Banana Weapon Sprite if upgraded weapon is equipped!
-        if (CurrentWeapon != WeaponType.Handgun)
-        {
-            Vector2 gunCenter = anchor + LastAimDir * 16f;
-            bool drewSprite = false;
-
-            if (atlas.UsingNanoBananaWeapons && atlas.WeaponRows[0].Count >= 4)
-            {
-                int weaponIdx = CurrentWeapon switch
-                {
-                    WeaponType.HeavyMachine => 0,
-                    WeaponType.Shotgun => 1,
-                    WeaponType.RocketLauncher => 2,
-                    WeaponType.FlameShot => 3,
-                    _ => 0
-                };
-                float gunH = CurrentWeapon switch
-                {
-                    WeaponType.RocketLauncher => 34f,
-                    WeaponType.HeavyMachine => 32f,
-                    WeaponType.FlameShot => 32f,
-                    _ => 26f
-                };
-                drewSprite = SpriteAtlasManager.DrawSheetFrameCentered(
-                    sb, atlas.WeaponsSheet, atlas.WeaponRows, 0, weaponIdx,
-                    gunCenter, gunH, aimAngle, flipX: false, flipY: flipVert, Color.White);
-            }
-
-            if (!drewSprite)
-            {
-                DrawDetailedProceduralWeapon(sb, atlas.Pixel, gunCenter, aimAngle);
-            }
-        }
-
-        // 2. Draw crisp Muzzle Flash Sprite when firing!
-        if (ShootAnimTimer > 0.08f)
-        {
-            float flashDist = CurrentWeapon == WeaponType.Handgun ? 34f : 50f;
-            Vector2 flashPos = anchor + LastAimDir * flashDist;
-            int flashIdx = (CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.FlameShot) ? 5 : 4;
-            float flashH = (CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.FlameShot) ? 46f : 32f;
-
-            bool drewFlash = false;
-            if (atlas.UsingNanoBananaWeapons && atlas.WeaponRows[0].Count >= 6)
-            {
-                drewFlash = SpriteAtlasManager.DrawSheetFrameCentered(
-                    sb, atlas.WeaponsSheet, atlas.WeaponRows, 0, flashIdx,
-                    flashPos, flashH, aimAngle, flipX: false, flipY: false, Color.White);
-            }
-
-            if (!drewFlash)
-            {
-                sb.Draw(atlas.Pixel, flashPos, null, Color.Orange * 0.9f, aimAngle, new Vector2(0.5f), new Vector2(24f, 16f), SpriteEffects.None, 0f);
-                sb.Draw(atlas.Pixel, flashPos, null, Color.Yellow, aimAngle, new Vector2(0.5f), new Vector2(14f, 9f), SpriteEffects.None, 0f);
-            }
-        }
-    }
-
-    private void DrawDetailedProceduralWeapon(SpriteBatch sb, Texture2D px, Vector2 center, float angle)
-    {
-        switch (CurrentWeapon)
-        {
-            case WeaponType.HeavyMachine:
-                sb.Draw(px, center, null, new Color(42, 48, 56), angle, new Vector2(0.5f), new Vector2(46, 13), SpriteEffects.None, 0f);
-                sb.Draw(px, center + new Vector2(0, 6), null, new Color(96, 108, 66), angle, new Vector2(0.5f), new Vector2(14, 11), SpriteEffects.None, 0f); // ammo box
-                sb.Draw(px, center, null, Color.Gold, angle, new Vector2(0.5f), new Vector2(10, 4), SpriteEffects.None, 0f); // brass belt
-                break;
-            case WeaponType.Shotgun:
-                sb.Draw(px, center, null, new Color(138, 76, 38), angle, new Vector2(0.5f), new Vector2(42, 9), SpriteEffects.None, 0f); // wood stock
-                sb.Draw(px, center + LastAimDir * 8f, null, new Color(115, 126, 140), angle, new Vector2(0.5f), new Vector2(30, 6), SpriteEffects.None, 0f); // steel barrel
-                break;
-            case WeaponType.RocketLauncher:
-                sb.Draw(px, center, null, new Color(78, 102, 56), angle, new Vector2(0.5f), new Vector2(52, 16), SpriteEffects.None, 0f); // olive tube
-                sb.Draw(px, center + LastAimDir * 22f, null, new Color(48, 62, 38), angle, new Vector2(0.5f), new Vector2(10, 20), SpriteEffects.None, 0f); // muzzle bell
-                sb.Draw(px, center - LastAimDir * 22f, null, new Color(48, 62, 38), angle, new Vector2(0.5f), new Vector2(10, 19), SpriteEffects.None, 0f); // rear cone
-                break;
-            case WeaponType.FlameShot:
-                sb.Draw(px, center, null, new Color(185, 52, 36), angle, new Vector2(0.5f), new Vector2(46, 12), SpriteEffects.None, 0f); // red body
-                sb.Draw(px, center + new Vector2(0, 7), null, new Color(215, 165, 42), angle, new Vector2(0.5f), new Vector2(18, 10), SpriteEffects.None, 0f); // fuel canister
-                sb.Draw(px, center + LastAimDir * 24f, null, Color.Orange, angle, new Vector2(0.5f), new Vector2(8, 6), SpriteEffects.None, 0f); // pilot flame
-                break;
-        }
-    }
-
-    private void DrawProceduralCommando(SpriteBatch sb, Texture2D px)
-    {
-        int x = (int)Pos.X;
-        int y = (int)Pos.Y;
-        int dir = FacingRight ? 1 : -1;
-        int bob = AnimState == HeroAnimState.Run ? (int)(MathF.Sin(AnimTimer * 24f) * 4f) : (int)(MathF.Sin(AnimTimer * 6f) * 1.5f);
-        int crouchOff = Crouching ? 22 : 0;
-
-        int legSwing = AnimState == HeroAnimState.Run ? (int)(MathF.Sin(AnimTimer * 20f) * 11f) : 0;
-        if (!OnGround) legSwing = 8;
-        sb.Draw(px, new Rectangle(x - 11 + legSwing, y - 32 + crouchOff / 2, 11, 25 - crouchOff / 2), new Color(115, 120, 75));
-        sb.Draw(px, new Rectangle(x + 2 - legSwing, y - 32 + crouchOff / 2, 11, 25 - crouchOff / 2), new Color(95, 100, 62));
-        sb.Draw(px, new Rectangle(x - 12 + legSwing, y - 9, 13, 9), new Color(40, 35, 30));
-        sb.Draw(px, new Rectangle(x + 1 - legSwing, y - 9, 13, 9), new Color(40, 35, 30));
-
-        int torsoY = y - 64 + crouchOff + bob;
-        sb.Draw(px, new Rectangle(x - 15, torsoY, 30, 34), new Color(220, 215, 195));
-        sb.Draw(px, new Rectangle(x - 16, torsoY + 2, 32, 28), new Color(120, 126, 72));
-        sb.Draw(px, new Rectangle(x - 13 * dir - 5, torsoY + 6, 11, 22), new Color(92, 80, 50));
-
-        int headY = torsoY - 24;
-        sb.Draw(px, new Rectangle(x - 12, headY, 24, 24), new Color(245, 198, 152));
-        sb.Draw(px, new Rectangle(x - 13, headY - 6, 26, 10), new Color(242, 195, 65));
-        sb.Draw(px, new Rectangle(x - 13, headY + 2, 26, 6), new Color(220, 32, 32));
-        int flutter = (int)(MathF.Sin(AnimTimer * 18f) * 3f);
-        sb.Draw(px, new Rectangle(x - 13 * dir - (dir > 0 ? 11 : -2), headY + 3 + flutter, 11, 5), new Color(200, 25, 25));
-        sb.Draw(px, new Rectangle(x + dir * 4, headY + 10, 4, 4), Color.Black);
-
+        (int armRow, int armCol, float armH, float pivX, float pivY) = GetWeaponArmSprite();
         if (KnifeTimer > 0f)
         {
-            int slashX = x + dir * 28;
-            sb.Draw(px, new Rectangle(slashX - 6, torsoY - 14, 15, 54), Color.Cyan * 0.85f);
-            sb.Draw(px, new Rectangle(slashX + dir * 6, torsoY - 8, 8, 40), Color.White * 0.9f);
+            // Dynamic knife slash swing arc!
+            float swingProg = 1f - (KnifeTimer / 0.24f);
+            float slashRot = (FacingRight ? -1.1f + swingProg * 2.2f : MathF.PI + 1.1f - swingProg * 2.2f);
+            SpriteAtlasManager.DrawPivoted(
+                sb, atlas.CharSheet, SpriteAtlasManager.GetRect(atlas.CharRows, 0, 14),
+                shoulder, 40f, slashRot, 0.18f, 0.45f, flipArmY, Color.White);
         }
+        else
+        {
+            SpriteAtlasManager.DrawPivoted(
+                sb, atlas.CharSheet, SpriteAtlasManager.GetRect(atlas.CharRows, armRow, armCol),
+                shoulder, armH, aimAngle, pivX, pivY, flipArmY, Color.White);
+        }
+
+        // 5. LAYER 5 — CRISP MUZZLE FLASH RIGHT AT BARREL TIP!
+        if (ShootAnimTimer > 0.07f && KnifeTimer <= 0f)
+        {
+            float barrelLen = CurrentWeapon switch
+            {
+                WeaponType.Handgun => 34f,
+                WeaponType.RocketLauncher => 54f,
+                WeaponType.FlameShot => 52f,
+                _ => 48f
+            };
+            Vector2 flashPos = shoulder + LastAimDir * barrelLen;
+            if (atlas.HasWeapons && atlas.WeaponsRows[1].Count >= 13)
+            {
+                int flashCol = (CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.FlameShot) ? 11 : 10;
+                SpriteAtlasManager.DrawCentered(
+                    sb, atlas.WeaponsSheet, SpriteAtlasManager.GetRect(atlas.WeaponsRows, 1, flashCol),
+                    flashPos, CurrentWeapon == WeaponType.Shotgun ? 44f : 28f, aimAngle, false, false, Color.White);
+            }
+            else
+            {
+                sb.Draw(atlas.Pixel, flashPos, null, Color.Gold, aimAngle, new Vector2(0.5f), new Vector2(18f, 10f), SpriteEffects.None, 0f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Maps every weapon directly to the Hero's custom arm+hand gripping that exact weapon in modular_characters_spritesheet.png!
+    /// </summary>
+    private (int row, int col, float height, float pivX, float pivY) GetWeaponArmSprite()
+    {
+        return CurrentWeapon switch
+        {
+            WeaponType.HeavyMachine => (2, 10, 34f, 0.16f, 0.45f),  // Arm gripping Heavy Machine Gun
+            WeaponType.Shotgun => (2, 12, 32f, 0.16f, 0.48f),       // Arm gripping Combat Shotgun
+            WeaponType.RocketLauncher => (1, 13, 38f, 0.24f, 0.55f),// Arm gripping Bazooka Rocket Launcher
+            WeaponType.FlameShot => (2, 13, 36f, 0.15f, 0.48f),     // Arm gripping Flamethrower with flame!
+            _ => (0, 9, 30f, 0.18f, 0.32f)                          // Arm gripping Handgun
+        };
+    }
+
+    private void DrawProceduralFallback(SpriteBatch sb, Texture2D px)
+    {
+        int x = (int)Pos.X, y = (int)Pos.Y;
+        sb.Draw(px, new Rectangle(x - 14, y - 64, 28, 34), new Color(120, 126, 72));
+        sb.Draw(px, new Rectangle(x - 11, y - 86, 22, 22), new Color(245, 198, 152));
+        sb.Draw(px, new Rectangle(x - 12, y - 84, 24, 5), Color.Red);
     }
 }
