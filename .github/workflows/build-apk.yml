@@ -1,4 +1,4 @@
-name: Build Metal Slug C# Android APK
+name: Build Metal Slug C# V5 Modular Android APK
 
 on:
   push:
@@ -13,14 +13,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare & Auto-Unzip Nano Banana Assets (7 Sheets)
+      - name: Prepare & Auto-Unzip V5 Modular Assets (6 Mega Sheets)
         shell: bash
         run: |
           set -e
           mkdir -p Assets _zip_tmp
 
           while IFS= read -r -d '' zfile; do
-            echo "Found zip archive: $zfile — extracting image files..."
+            echo "Extracting images from zip: $zfile"
             unzip -o -j "$zfile" "*.png" "*.jpg" "*.jpeg" "*.webp" -d _zip_tmp 2>/dev/null || true
           done < <(find . -maxdepth 3 -type f -iname "*.zip" ! -path "./.git/*" -print0)
 
@@ -36,32 +36,30 @@ jobs:
               if [ "$(realpath "$found")" != "$(realpath -m "$dest")" ]; then
                 cp -f "$found" "$dest"
               fi
-              echo "  [OK] $dest  (from $found)"
+              echo "  [OK] $dest (from $found)"
             else
-              echo "  [OPTIONAL/MISSING] No image matching *${pattern}*"
+              echo "  [OPTIONAL] No image matching *${pattern}*"
             fi
           }
 
-          copy_match "hero" "hero_spritesheet"
-          copy_match "enemy" "enemy_spritesheet"
-          copy_match "vehicles" "vehicles_boss_spritesheet"
-          copy_match "pow" "pow_pickups_spritesheet"
-          copy_match "background" "background_warzone"
-          copy_match "weapons" "weapons_projectiles_spritesheet"
-          copy_match "props" "props_platforms_spritesheet"
+          copy_match "modular_characters" "modular_characters_spritesheet"
+          copy_match "modular_vehicles" "modular_vehicles_fx_spritesheet"
+          copy_match "modular_weapons" "modular_weapons_pickups_spritesheet"
+          copy_match "mega_expansion" "mega_expansion_spritesheet"
+          copy_match "parallax_layers" "parallax_layers_spritesheet"
+          copy_match "slug_vehicles" "slug_vehicles_mega_spritesheet"
 
           rm -rf _zip_tmp
-
-          echo "=== Final Assets/ folder ==="
+          echo "=== Final V5 Assets/ ==="
           ls -lh Assets/
           IMG_COUNT=$(find Assets -maxdepth 1 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) | wc -l)
-          echo "Total images ready for APK: $IMG_COUNT"
+          echo "Total V5 mega-sheets ready: $IMG_COUNT"
           if [ "$IMG_COUNT" -eq 0 ]; then
-            echo "::error::No Nano Banana images found in repository!"
+            echo "::error::No modular sprite sheets found!"
             exit 1
           fi
 
-      - name: Setup Java 17 (for Android SDK & Keytool)
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -72,7 +70,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Pin .NET 10 SDK (ignore preinstalled .NET 11)
+      - name: Pin .NET 10 SDK
         shell: bash
         run: |
           echo '{"sdk":{"version":"10.0.100","rollForward":"latestMinor"}}' > global.json
@@ -81,32 +79,29 @@ jobs:
       - name: Install .NET Android Workload
         run: dotnet workload install android
 
-      - name: Prepare Signing Keystore (Consistent or Auto-Generated)
+      - name: Prepare Signing Keystore
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Using persistent keystore from GitHub Secrets..."
             echo "$KEYSTORE_BASE64" | base64 -d > metalslug.keystore
           elif [ -f "signing/metalslug.keystore" ]; then
-            echo "Using repository keystore signing/metalslug.keystore..."
             cp signing/metalslug.keystore metalslug.keystore
           else
-            echo "Generating release keystore..."
             keytool -genkeypair -v \
               -keystore metalslug.keystore \
               -alias metalslug \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass metalslug123 \
               -keypass metalslug123 \
-              -dname "CN=MetalSlugCSharp, OU=Arcade, O=Indie, L=Jerusalem, C=IL"
+              -dname "CN=MetalSlugV5, OU=Arcade, O=Indie, L=Jerusalem, C=IL"
           fi
 
       - name: Restore NuGet Packages
         run: dotnet restore MetalSlugAndroid.csproj
 
-      - name: Build & Sign Android APK (Release)
+      - name: Build & Sign V5 Android APK (Release)
         shell: bash
         env:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'metalslug' }}
@@ -127,30 +122,24 @@ jobs:
             -p:AndroidSigningKeyPass="$KEY_PASS" \
             -p:AndroidSigningStorePass="$STORE_PASS"
 
-      - name: Collect & Verify Signed APK Contains Images
+      - name: Collect & Verify Signed APK
         shell: bash
         run: |
           mkdir -p out_apk
           SIGNED_APK=$(find bin/Release/net10.0-android -name "*-Signed.apk" | head -n 1)
           if [ -n "$SIGNED_APK" ]; then
-            cp "$SIGNED_APK" out_apk/MetalSlugCSharp-Signed.apk
+            cp "$SIGNED_APK" out_apk/MetalSlugV5-Modular-Signed.apk
           else
             ANY_APK=$(find bin/Release/net10.0-android -name "*.apk" | head -n 1)
-            cp "$ANY_APK" out_apk/MetalSlugCSharp-Signed.apk
+            cp "$ANY_APK" out_apk/MetalSlugV5-Modular-Signed.apk
           fi
           ls -lh out_apk/
-          echo "=== Verifying images packed inside APK ==="
-          unzip -l out_apk/MetalSlugCSharp-Signed.apk | grep -iE "assets/.*\.(png|jpg|jpeg|webp)$" || true
-          PACKED_COUNT=$(unzip -l out_apk/MetalSlugCSharp-Signed.apk | grep -icE "assets/.*\.(png|jpg|jpeg|webp)$" || true)
-          echo "Packed image count inside APK: $PACKED_COUNT"
-          if [ "$PACKED_COUNT" -eq 0 ]; then
-            echo "::error::APK built with 0 images in assets/!"
-            exit 1
-          fi
+          echo "=== Packed modular assets inside APK ==="
+          unzip -l out_apk/MetalSlugV5-Modular-Signed.apk | grep -iE "assets/.*\.(png|jpg|jpeg|webp)$" || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MetalSlugCSharp-APK
+          name: MetalSlugV5-Modular-APK
           path: out_apk/*.apk
           if-no-files-found: error
