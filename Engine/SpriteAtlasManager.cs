@@ -11,48 +11,47 @@ using XnaRect = Microsoft.Xna.Framework.Rectangle;
 namespace MetalSlugCSharp.Engine;
 
 /// <summary>
-/// Android APK Hybrid Asset Engine (v3):
-/// Supports all 7 Nano Banana sheets:
-/// 1. hero_spritesheet.png
-/// 2. enemy_spritesheet.png
-/// 3. vehicles_boss_spritesheet.png
-/// 4. pow_pickups_spritesheet.png
-/// 5. background_warzone.jpg
-/// 6. weapons_projectiles_spritesheet.png (Row 0: Weapons+Flashes, Row 1: Projectiles, Row 2: Medkit/1UP/Heart/Parachute)
-/// 7. props_platforms_spritesheet.png (Row 0: Wood Bridge, Row 1: Stone Bridge, Row 2: Sandbags/Barrel/Box/Campfire)
+/// V5 Mega Modular Asset Engine (6 Brand-New 100+ Model Sheets = 650+ Sprites & Modular Parts!):
+/// 1. modular_characters_spritesheet.png  (165 modular Hero & Rebel heads, torsos, legs, weapon-arms & full frames)
+/// 2. modular_vehicles_fx_spritesheet.png (130+ modular Tank, Helicopter, Boss parts + Explosions, Fire, Crates, Flags, Dust)
+/// 3. modular_weapons_pickups_spritesheet.png (168 weapons, flashes, projectiles, 40-frame POW, 1UP/Medkit, Bridges, Barrels)
+/// 4. mega_expansion_spritesheet.png      (125 Paratroopers, Mech Walker, Drones, Bunkers, Palms, Tents, Gems, Fire/Smoke)
+/// 5. parallax_layers_spritesheet.png     (3 True Independent Multi-Layer Parallax Bands)
+/// 6. slug_vehicles_mega_spritesheet.png  (140+ Rideable Metal Slug Tank parts, Swiveling Vulcan, Trucks, Bombers, Wrenches)
 /// </summary>
 public sealed class SpriteAtlasManager : IDisposable
 {
     public Texture2D Pixel { get; }
 
-    public Texture2D? HeroSheet { get; private set; }
-    public List<List<XnaRect>> HeroRows { get; private set; } = new();
+    public Texture2D? CharSheet { get; private set; }
+    public List<List<XnaRect>> CharRows { get; private set; } = new();
 
-    public Texture2D? EnemySheet { get; private set; }
-    public List<List<XnaRect>> EnemyRows { get; private set; } = new();
-
-    public Texture2D? VehiclesSheet { get; private set; }
-    public List<List<XnaRect>> VehicleRows { get; private set; } = new();
-
-    public Texture2D? PowSheet { get; private set; }
-    public List<List<XnaRect>> PowRows { get; private set; } = new();
+    public Texture2D? VehFxSheet { get; private set; }
+    public List<List<XnaRect>> VehFxRows { get; private set; } = new();
+    public List<List<List<XnaRect>>> VehFxSubCells { get; private set; } = new();
 
     public Texture2D? WeaponsSheet { get; private set; }
-    public List<List<XnaRect>> WeaponRows { get; private set; } = new();
+    public List<List<XnaRect>> WeaponsRows { get; private set; } = new();
 
-    public Texture2D? PropsSheet { get; private set; }
-    public List<List<XnaRect>> PropsRows { get; private set; } = new();
+    public Texture2D? MegaSheet { get; private set; }
+    public List<List<XnaRect>> MegaRows { get; private set; } = new();
+    public List<List<List<XnaRect>>> MegaSubCells { get; private set; } = new();
 
-    public Texture2D? BackgroundWarzone { get; private set; }
+    public Texture2D? ParallaxSheet { get; private set; }
+    public List<XnaRect> ParallaxBands { get; private set; } = new();
 
-    public bool UsingNanoBananaHero => HeroSheet != null && HeroRows.Count >= 4;
-    public bool UsingNanoBananaEnemy => EnemySheet != null && EnemyRows.Count >= 4;
-    public bool UsingNanoBananaVehicles => VehiclesSheet != null && VehicleRows.Count >= 3;
-    public bool UsingNanoBananaPow => PowSheet != null && PowRows.Count >= 2;
-    public bool UsingNanoBananaWeapons => WeaponsSheet != null && WeaponRows.Count >= 3;
-    public bool UsingNanoBananaProps => PropsSheet != null && PropsRows.Count >= 3;
-    public bool UsingNanoBananaBg => BackgroundWarzone != null;
+    public Texture2D? SlugSheet { get; private set; }
+    public List<List<XnaRect>> SlugRows { get; private set; } = new();
+    public List<List<List<XnaRect>>> SlugSubCells { get; private set; } = new();
 
+    public bool HasChars => CharSheet != null && CharRows.Count >= 10;
+    public bool HasVehFx => VehFxSheet != null && VehFxRows.Count >= 6;
+    public bool HasWeapons => WeaponsSheet != null && WeaponsRows.Count >= 9;
+    public bool HasMega => MegaSheet != null && MegaRows.Count >= 7;
+    public bool HasParallax => ParallaxSheet != null && ParallaxBands.Count >= 3;
+    public bool HasSlug => SlugSheet != null && SlugRows.Count >= 5;
+
+    public int TotalSpriteCount { get; private set; }
     public string LoadedSummary { get; private set; } = "";
 
     private readonly GraphicsDevice _gd;
@@ -67,38 +66,61 @@ public sealed class SpriteAtlasManager : IDisposable
         Pixel.SetData(new[] { XnaColor.White });
         _ownedTextures.Add(Pixel);
 
-        LoadAllAssets();
+        LoadAllModularSheets();
     }
 
-    private void LoadAllAssets()
+    private void LoadAllModularSheets()
     {
-        List<string> discoveredImages = DiscoverAssetImages();
-        int loadedSheets = 0;
+        List<string> discovered = DiscoverAssetImages();
+        int loaded = 0;
+        int totalParts = 0;
 
-        var heroRes = TryLoadSheetByKeywords(discoveredImages, new[] { "hero_spritesheet", "hero", "commando" }, expectedRows: 4);
-        if (heroRes.tex != null) { HeroSheet = heroRes.tex; HeroRows = heroRes.rows; loadedSheets++; }
+        var cRes = TryLoadSheet(discovered, new[] { "modular_characters_spritesheet", "modular_characters" }, needSubCells: false);
+        if (cRes != null) { CharSheet = cRes.Value.tex; CharRows = cRes.Value.rows; loaded++; totalParts += CountSprites(CharRows); }
 
-        var enemyRes = TryLoadSheetByKeywords(discoveredImages, new[] { "enemy_spritesheet", "enemy", "rebel" }, expectedRows: 4);
-        if (enemyRes.tex != null) { EnemySheet = enemyRes.tex; EnemyRows = enemyRes.rows; loadedSheets++; }
+        var vRes = TryLoadSheet(discovered, new[] { "modular_vehicles_fx_spritesheet", "modular_vehicles" }, needSubCells: true);
+        if (vRes != null) { VehFxSheet = vRes.Value.tex; VehFxRows = vRes.Value.rows; VehFxSubCells = vRes.Value.subCells!; loaded++; totalParts += CountSubSprites(VehFxSubCells); }
 
-        var vehRes = TryLoadSheetByKeywords(discoveredImages, new[] { "vehicles_boss_spritesheet", "vehicles", "boss", "tank" }, expectedRows: 3);
-        if (vehRes.tex != null) { VehiclesSheet = vehRes.tex; VehicleRows = vehRes.rows; loadedSheets++; }
+        var wRes = TryLoadSheet(discovered, new[] { "modular_weapons_pickups_spritesheet", "modular_weapons" }, needSubCells: false);
+        if (wRes != null) { WeaponsSheet = wRes.Value.tex; WeaponsRows = wRes.Value.rows; loaded++; totalParts += CountSprites(WeaponsRows); }
 
-        var powRes = TryLoadSheetByKeywords(discoveredImages, new[] { "pow_pickups_spritesheet", "pow", "prisoner" }, expectedRows: 2);
-        if (powRes.tex != null) { PowSheet = powRes.tex; PowRows = powRes.rows; loadedSheets++; }
+        var mRes = TryLoadSheet(discovered, new[] { "mega_expansion_spritesheet", "mega_expansion" }, needSubCells: true);
+        if (mRes != null) { MegaSheet = mRes.Value.tex; MegaRows = mRes.Value.rows; MegaSubCells = mRes.Value.subCells!; loaded++; totalParts += CountSubSprites(MegaSubCells); }
 
-        var weapRes = TryLoadSheetByKeywords(discoveredImages, new[] { "weapons_projectiles_spritesheet", "weapons", "projectiles", "bullets" }, expectedRows: 3);
-        if (weapRes.tex != null) { WeaponsSheet = weapRes.tex; WeaponRows = weapRes.rows; loadedSheets++; }
+        var sRes = TryLoadSheet(discovered, new[] { "slug_vehicles_mega_spritesheet", "slug_vehicles" }, needSubCells: true);
+        if (sRes != null) { SlugSheet = sRes.Value.tex; SlugRows = sRes.Value.rows; SlugSubCells = sRes.Value.subCells!; loaded++; totalParts += CountSubSprites(SlugSubCells); }
 
-        var propsRes = TryLoadSheetByKeywords(discoveredImages, new[] { "props_platforms_spritesheet", "props", "platforms", "tileset" }, expectedRows: 3);
-        if (propsRes.tex != null) { PropsSheet = propsRes.tex; PropsRows = propsRes.rows; loadedSheets++; }
+        // 3-Layer Parallax Background Sheet
+        string? pMatch = FindMatch(discovered, new[] { "parallax_layers_spritesheet", "parallax_layers", "parallax" });
+        if (pMatch != null)
+        {
+            var decoded = DecodeAndroidAsset(pMatch, cleanWhiteBg: false);
+            if (decoded != null)
+            {
+                ParallaxSheet = decoded.Value.tex;
+                ParallaxBands = SpriteSheetSlicer.SliceParallaxBands(decoded.Value.rawPixels, decoded.Value.w, decoded.Value.h);
+                loaded++;
+                totalParts += ParallaxBands.Count;
+            }
+        }
 
-        var bgRes = TryLoadRawByKeywords(discoveredImages, new[] { "background_warzone", "background", "warzone", "bg" });
-        if (bgRes != null) { BackgroundWarzone = bgRes; loadedSheets++; }
+        TotalSpriteCount = totalParts;
+        LoadedSummary = $"V5 MODULAR: {loaded}/6 ({totalParts} PARTS)";
+    }
 
-        LoadedSummary = loadedSheets > 0
-            ? $"NANO BANANA: {loadedSheets}/7"
-            : $"FALLBACK ({discoveredImages.Count} IMGS)";
+    private static int CountSprites(List<List<XnaRect>> rows)
+    {
+        int n = 0;
+        foreach (var r in rows) n += r.Count;
+        return n;
+    }
+
+    private static int CountSubSprites(List<List<List<XnaRect>>> cells)
+    {
+        int n = 0;
+        foreach (var r in cells)
+            foreach (var c in r) n += c.Count;
+        return n;
     }
 
     private List<string> DiscoverAssetImages()
@@ -106,7 +128,7 @@ public sealed class SpriteAtlasManager : IDisposable
         List<string> results = new();
         if (_androidAssets == null) return results;
 
-        void ScanFolder(string path, int depth)
+        void Scan(string path, int depth)
         {
             if (depth > 2) return;
             try
@@ -120,49 +142,43 @@ public sealed class SpriteAtlasManager : IDisposable
                     if (lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg") || lower.EndsWith(".webp"))
                         results.Add(full);
                     else if (!entry.Contains('.') && lower != "webkit" && lower != "images" && lower != "sounds")
-                        ScanFolder(full, depth + 1);
+                        Scan(full, depth + 1);
                 }
             }
             catch { }
         }
-
-        ScanFolder("", 0);
+        Scan("", 0);
         return results;
     }
 
-    private string? FindMatchingAsset(List<string> discovered, string[] keywords)
+    private string? FindMatch(List<string> discovered, string[] keywords)
     {
         foreach (string kw in keywords)
-            foreach (string assetPath in discovered)
-                if (System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant() == kw)
-                    return assetPath;
+            foreach (string path in discovered)
+                if (System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant() == kw)
+                    return path;
 
         foreach (string kw in keywords)
-            foreach (string assetPath in discovered)
-                if (System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant().Contains(kw))
-                    return assetPath;
+            foreach (string path in discovered)
+                if (System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant().Contains(kw))
+                    return path;
 
         return null;
     }
 
-    private (Texture2D? tex, List<List<XnaRect>> rows) TryLoadSheetByKeywords(List<string> discovered, string[] keywords, int expectedRows)
+    private (Texture2D tex, List<List<XnaRect>> rows, List<List<List<XnaRect>>>? subCells)? TryLoadSheet(
+        List<string> discovered, string[] keywords, bool needSubCells)
     {
-        string? match = FindMatchingAsset(discovered, keywords);
-        if (match == null) return (null, new List<List<XnaRect>>());
+        string? match = FindMatch(discovered, keywords);
+        if (match == null) return null;
 
         var decoded = DecodeAndroidAsset(match, cleanWhiteBg: true);
-        if (decoded == null) return (null, new List<List<XnaRect>>());
+        if (decoded == null) return null;
 
         var (tex, rawPixels, w, h) = decoded.Value;
-        var rows = SpriteSheetSlicer.SliceIntoRows(rawPixels, w, h, expectedRows);
-        return (tex, rows);
-    }
-
-    private Texture2D? TryLoadRawByKeywords(List<string> discovered, string[] keywords)
-    {
-        string? match = FindMatchingAsset(discovered, keywords);
-        if (match == null) return null;
-        return DecodeAndroidAsset(match, cleanWhiteBg: false)?.tex;
+        var rows = SpriteSheetSlicer.SliceIntoRows(rawPixels, w, h);
+        List<List<List<XnaRect>>>? sub = needSubCells ? SpriteSheetSlicer.SliceIntoSubCells(rawPixels, w, h, rows) : null;
+        return (tex, rows, sub);
     }
 
     private (Texture2D tex, XnaColor[] rawPixels, int w, int h)? DecodeAndroidAsset(string assetPath, bool cleanWhiteBg)
@@ -192,7 +208,6 @@ public sealed class SpriteAtlasManager : IDisposable
                 };
                 bmp = BitmapFactory.DecodeStream(dataStream, null, opts);
             }
-
             if (bmp == null) return null;
 
             int w = bmp.Width;
@@ -202,11 +217,11 @@ public sealed class SpriteAtlasManager : IDisposable
             bmp.Recycle();
             bmp.Dispose();
 
-            XnaColor[] straightPixels = new XnaColor[w * h];
+            XnaColor[] straight = new XnaColor[w * h];
             for (int i = 0; i < argb.Length; i++)
             {
                 int c = argb[i];
-                straightPixels[i] = new XnaColor(
+                straight[i] = new XnaColor(
                     (byte)((c >> 16) & 0xFF),
                     (byte)((c >> 8) & 0xFF),
                     (byte)(c & 0xFF),
@@ -214,19 +229,19 @@ public sealed class SpriteAtlasManager : IDisposable
             }
 
             if (cleanWhiteBg)
-                SpriteSheetSlicer.CleanBackgroundInPlace(straightPixels, w, h);
+                SpriteSheetSlicer.CleanBackgroundInPlace(straight, w, h);
 
-            XnaColor[] premulPixels = new XnaColor[w * h];
-            for (int i = 0; i < straightPixels.Length; i++)
+            XnaColor[] premul = new XnaColor[w * h];
+            for (int i = 0; i < straight.Length; i++)
             {
-                XnaColor p = straightPixels[i];
-                premulPixels[i] = XnaColor.FromNonPremultiplied(p.R, p.G, p.B, p.A);
+                XnaColor p = straight[i];
+                premul[i] = XnaColor.FromNonPremultiplied(p.R, p.G, p.B, p.A);
             }
 
             Texture2D tex = new(_gd, w, h, false, SurfaceFormat.Color);
-            tex.SetData(premulPixels);
+            tex.SetData(premul);
             _ownedTextures.Add(tex);
-            return (tex, straightPixels, w, h);
+            return (tex, straight, w, h);
         }
         catch
         {
@@ -234,63 +249,73 @@ public sealed class SpriteAtlasManager : IDisposable
         }
     }
 
-    public static bool DrawSheetFrame(
-        SpriteBatch sb,
-        Texture2D? sheet,
-        List<List<XnaRect>> rows,
-        int rowIndex,
-        int frameIndex,
-        Vector2 footPos,
-        float targetHeight,
-        bool flipX,
-        XnaColor tint,
-        float scaleXMult = 1f,
-        float scaleYMult = 1f)
+    public static XnaRect? GetRect(List<List<XnaRect>> rows, int rowIdx, int colIdx)
     {
-        if (sheet == null || rowIndex < 0 || rowIndex >= rows.Count) return false;
-        var row = rows[rowIndex];
-        if (row.Count == 0) return false;
+        if (rowIdx < 0 || rowIdx >= rows.Count) return null;
+        var row = rows[rowIdx];
+        if (row.Count == 0) return null;
+        return row[Math.Clamp(colIdx, 0, row.Count - 1)];
+    }
 
-        XnaRect src = row[Math.Abs(frameIndex) % row.Count];
-        float baseScale = targetHeight / Math.Max(1, src.Height);
-        Vector2 scaleVec = new(baseScale * scaleXMult, baseScale * scaleYMult);
-        Vector2 origin = new(src.Width * 0.5f, src.Height);
+    public static XnaRect? GetSubRect(List<List<List<XnaRect>>> cells, int rowIdx, int colIdx, int subIdx)
+    {
+        if (rowIdx < 0 || rowIdx >= cells.Count) return null;
+        var row = cells[rowIdx];
+        if (row.Count == 0) return null;
+        var cell = row[Math.Clamp(colIdx, 0, row.Count - 1)];
+        if (cell.Count == 0) return null;
+        return cell[Math.Clamp(subIdx, 0, cell.Count - 1)];
+    }
+
+    public static bool DrawFoot(
+        SpriteBatch sb, Texture2D? sheet, XnaRect? src, Vector2 footPos, float targetH,
+        bool flipX, XnaColor tint, float scaleXMult = 1f, float scaleYMult = 1f)
+    {
+        if (sheet == null || !src.HasValue) return false;
+        XnaRect r = src.Value;
+        float s = targetH / Math.Max(1, r.Height);
+        Vector2 origin = new(r.Width * 0.5f, r.Height);
         SpriteEffects fx = flipX ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-        sb.Draw(sheet, footPos, src, tint, 0f, origin, scaleVec, fx, 0f);
+        sb.Draw(sheet, footPos, r, tint, 0f, origin, new Vector2(s * scaleXMult, s * scaleYMult), fx, 0f);
         return true;
     }
 
-    public static bool DrawSheetFrameCentered(
-        SpriteBatch sb,
-        Texture2D? sheet,
-        List<List<XnaRect>> rows,
-        int rowIndex,
-        int frameIndex,
-        Vector2 centerPos,
-        float targetHeight,
-        float rotation,
-        bool flipX,
-        bool flipY,
-        XnaColor tint)
+    public static bool DrawCentered(
+        SpriteBatch sb, Texture2D? sheet, XnaRect? src, Vector2 centerPos, float targetH,
+        float rotation, bool flipX, bool flipY, XnaColor tint)
     {
-        if (sheet == null || rowIndex < 0 || rowIndex >= rows.Count) return false;
-        var row = rows[rowIndex];
-        if (row.Count == 0) return false;
-
-        XnaRect src = row[Math.Abs(frameIndex) % row.Count];
-        float scale = targetHeight / Math.Max(1, src.Height);
-        Vector2 origin = new(src.Width * 0.5f, src.Height * 0.5f);
+        if (sheet == null || !src.HasValue) return false;
+        XnaRect r = src.Value;
+        float s = targetH / Math.Max(1, r.Height);
+        Vector2 origin = new(r.Width * 0.5f, r.Height * 0.5f);
         SpriteEffects fx = SpriteEffects.None;
         if (flipX) fx |= SpriteEffects.FlipHorizontally;
         if (flipY) fx |= SpriteEffects.FlipVertically;
-        sb.Draw(sheet, centerPos, src, tint, rotation, origin, scale, fx, 0f);
+        sb.Draw(sheet, centerPos, r, tint, rotation, origin, s, fx, 0f);
+        return true;
+    }
+
+    /// <summary>
+    /// Draws a shoulder-pivoted modular arm/gun part so the shoulder joint stays locked onto the character's torso!
+    /// pivotNormX/Y are normalized 0..1 coordinates inside the sprite (e.g. 0.16, 0.35 = shoulder socket on left edge).
+    /// </summary>
+    public static bool DrawPivoted(
+        SpriteBatch sb, Texture2D? sheet, XnaRect? src, Vector2 pivotWorldPos, float targetH,
+        float rotation, float pivotNormX, float pivotNormY, bool flipY, XnaColor tint)
+    {
+        if (sheet == null || !src.HasValue) return false;
+        XnaRect r = src.Value;
+        float s = targetH / Math.Max(1, r.Height);
+        float oy = flipY ? (1f - pivotNormY) * r.Height : pivotNormY * r.Height;
+        Vector2 origin = new(pivotNormX * r.Width, oy);
+        SpriteEffects fx = flipY ? SpriteEffects.FlipVertically : SpriteEffects.None;
+        sb.Draw(sheet, pivotWorldPos, r, tint, rotation, origin, s, fx, 0f);
         return true;
     }
 
     public void Dispose()
     {
-        foreach (var t in _ownedTextures)
-            t.Dispose();
+        foreach (var t in _ownedTextures) t.Dispose();
         _ownedTextures.Clear();
     }
 }
