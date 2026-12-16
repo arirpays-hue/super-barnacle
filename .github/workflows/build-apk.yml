@@ -13,6 +13,54 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare & Auto-Unzip Nano Banana Assets
+        shell: bash
+        run: |
+          set -e
+          mkdir -p Assets _zip_tmp
+
+          # 1. If user uploaded NanoBanana_Assets.zip (or any zip with sprites) straight to GitHub, auto-extract it!
+          while IFS= read -r -d '' zfile; do
+            echo "Found zip archive: $zfile — extracting image files..."
+            unzip -o -j "$zfile" "*.png" "*.jpg" "*.jpeg" "*.webp" -d _zip_tmp 2>/dev/null || true
+          done < <(find . -maxdepth 3 -type f -iname "*.zip" ! -path "./.git/*" -print0)
+
+          # 2. Collect all sprite/background images from anywhere in repo (Assets/, assets/, root, _zip_tmp) into Assets/
+          copy_match() {
+            local pattern="$1"
+            local target="$2"
+            local found
+            found=$(find . -maxdepth 4 -type f \( -iname "*${pattern}*.png" -o -iname "*${pattern}*.jpg" -o -iname "*${pattern}*.jpeg" -o -iname "*${pattern}*.webp" \) ! -path "./Resources/*" ! -path "./bin/*" ! -path "./obj/*" ! -path "./.git/*" | head -n 1)
+            if [ -n "$found" ]; then
+              local ext="${found##*.}"
+              ext=$(echo "$ext" | tr '[:upper:]' '[:lower:]')
+              local dest="Assets/${target}.${ext}"
+              if [ "$(realpath "$found")" != "$(realpath -m "$dest")" ]; then
+                cp -f "$found" "$dest"
+              fi
+              echo "  [OK] $dest  (from $found)"
+            else
+              echo "  [MISSING] No image matching *${pattern}*"
+            fi
+          }
+
+          copy_match "hero" "hero_spritesheet"
+          copy_match "enemy" "enemy_spritesheet"
+          copy_match "vehicles" "vehicles_boss_spritesheet"
+          copy_match "pow" "pow_pickups_spritesheet"
+          copy_match "background" "background_warzone"
+
+          rm -rf _zip_tmp
+
+          echo "=== Final Assets/ folder ==="
+          ls -lh Assets/
+          IMG_COUNT=$(find Assets -maxdepth 1 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) | wc -l)
+          echo "Total images ready for APK: $IMG_COUNT"
+          if [ "$IMG_COUNT" -eq 0 ]; then
+            echo "::error::No Nano Banana images found in repository! Upload NanoBanana_Assets.zip (or the 5 images) to the repo."
+            exit 1
+          fi
+
       - name: Setup Java 17 (for Android SDK & Keytool)
         uses: actions/setup-java@v4
         with:
@@ -79,7 +127,7 @@ jobs:
             -p:AndroidSigningKeyPass="$KEY_PASS" \
             -p:AndroidSigningStorePass="$STORE_PASS"
 
-      - name: Collect Signed APK
+      - name: Collect & Verify Signed APK Contains Images
         shell: bash
         run: |
           mkdir -p out_apk
@@ -91,6 +139,14 @@ jobs:
             cp "$ANY_APK" out_apk/MetalSlugCSharp-Signed.apk
           fi
           ls -lh out_apk/
+          echo "=== Verifying images packed inside APK ==="
+          unzip -l out_apk/MetalSlugCSharp-Signed.apk | grep -iE "assets/.*\.(png|jpg|jpeg|webp)$" || true
+          PACKED_COUNT=$(unzip -l out_apk/MetalSlugCSharp-Signed.apk | grep -icE "assets/.*\.(png|jpg|jpeg|webp)$" || true)
+          echo "Packed image count inside APK: $PACKED_COUNT"
+          if [ "$PACKED_COUNT" -eq 0 ]; then
+            echo "::error::APK built with 0 images in assets/! Check MetalSlugAndroid.csproj AndroidAsset items."
+            exit 1
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
