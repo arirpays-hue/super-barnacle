@@ -23,4 +23,12 @@
   <ItemGroup>
     <PackageReference Include="MonoGame.Framework.Android" Version="3.8.6.1" />
   </ItemGroup>
+
+  <ItemGroup>
+    <AndroidAsset Remove="Assets\**\*" />
+    <AndroidAsset Include="Assets\**\*.png" LogicalName="%(Filename)%(Extension)" />
+    <AndroidAsset Include="Assets\**\*.jpg" LogicalName="%(Filename)%(Extension)" />
+    <AndroidAsset Include="Assets\**\*.jpeg" LogicalName="%(Filename)%(Extension)" />
+    <AndroidAsset Include="Assets\**\*.webp" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>
