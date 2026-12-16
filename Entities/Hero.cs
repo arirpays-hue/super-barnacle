@@ -15,36 +15,51 @@ public sealed class Hero
     public bool Crouching;
     public bool AimingUp;
     public bool AimingDownAir;
+    public Vector2 LastAimDir = Vector2.UnitX;
 
     public WeaponType CurrentWeapon = WeaponType.Handgun;
     public int Ammo = -1;
-    public int Grenades = 10;
+    public int Grenades = 12;
+
+    // Upgraded Health + Extra Life System!
+    public int Hp = 3;
+    public const int MaxHp = 3;
     public int Lives = 3;
+    public const int MaxLives = 6;
+
     public int Score = 0;
+    public int NextLifeScoreThreshold = 10000;
     public int PowsRescued = 0;
 
     public float InvulnTimer;
+    public float HitFlashTimer;
     public float FireCooldown;
     public float GrenadeCooldown;
     public float KnifeTimer;
     public float ShootAnimTimer;
+    public float RecoilOffset;
     public float AnimTimer;
     public float DustTimer;
 
+    // Smooth squash-and-stretch animation polish
+    public float VisualScaleX = 1f;
+    public float VisualScaleY = 1f;
+    private bool _wasOnGround = true;
+
     public HeroAnimState AnimState { get; private set; } = HeroAnimState.Idle;
 
-    private const float MoveSpeed = 285f;
-    private const float CrouchSpeed = 120f;
-    private const float JumpVel = -610f;
+    private const float MoveSpeed = 295f;
+    private const float CrouchSpeed = 135f;
+    private const float JumpVel = -625f;
     private const float Gravity = 1520f;
 
     public Rectangle Hitbox => Crouching
         ? new Rectangle((int)Pos.X - 18, (int)Pos.Y - 46, 36, 46)
-        : new Rectangle((int)Pos.X - 18, (int)Pos.Y - 76, 36, 76);
+        : new Rectangle((int)Pos.X - 18, (int)Pos.Y - 82, 36, 82);
 
     public Rectangle KnifeHitbox => FacingRight
-        ? new Rectangle((int)Pos.X + 8, (int)Pos.Y - 72, 54, 62)
-        : new Rectangle((int)Pos.X - 62, (int)Pos.Y - 72, 54, 62);
+        ? new Rectangle((int)Pos.X + 8, (int)Pos.Y - 82, 62, 72)
+        : new Rectangle((int)Pos.X - 70, (int)Pos.Y - 82, 62, 72);
 
     public Hero(Vector2 startPos)
     {
@@ -56,10 +71,10 @@ public sealed class Hero
         CurrentWeapon = type;
         Ammo = type switch
         {
-            WeaponType.HeavyMachine => 200,
-            WeaponType.Shotgun => 30,
-            WeaponType.RocketLauncher => 20,
-            WeaponType.FlameShot => 30,
+            WeaponType.HeavyMachine => 220,
+            WeaponType.Shotgun => 35,
+            WeaponType.RocketLauncher => 25,
+            WeaponType.FlameShot => 35,
             _ => -1
         };
     }
@@ -88,10 +103,14 @@ public sealed class Hero
     {
         AnimTimer += dt;
         if (InvulnTimer > 0f) InvulnTimer -= dt;
+        if (HitFlashTimer > 0f) HitFlashTimer -= dt;
         if (FireCooldown > 0f) FireCooldown -= dt;
         if (GrenadeCooldown > 0f) GrenadeCooldown -= dt;
         if (KnifeTimer > 0f) KnifeTimer -= dt;
         if (ShootAnimTimer > 0f) ShootAnimTimer -= dt;
+        RecoilOffset = MathHelper.Lerp(RecoilOffset, 0f, Math.Clamp(dt * 18f, 0f, 1f));
+        VisualScaleX = MathHelper.Lerp(VisualScaleX, 1f, Math.Clamp(dt * 12f, 0f, 1f));
+        VisualScaleY = MathHelper.Lerp(VisualScaleY, 1f, Math.Clamp(dt * 12f, 0f, 1f));
 
         Crouching = OnGround && input.Down;
         AimingUp = input.Up && !Crouching;
@@ -101,6 +120,16 @@ public sealed class Hero
         if (input.Left) { moveDir -= 1f; FacingRight = false; }
         if (input.Right) { moveDir += 1f; FacingRight = true; }
 
+        // Keep aim direction always up-to-date so the held weapon rotates smoothly!
+        if (AimingDownAir)
+            LastAimDir = new Vector2(0f, 1f);
+        else if (AimingUp && MathF.Abs(moveDir) > 0.1f)
+            LastAimDir = Vector2.Normalize(new Vector2(FacingRight ? 0.72f : -0.72f, -0.72f));
+        else if (AimingUp)
+            LastAimDir = new Vector2(0f, -1f);
+        else
+            LastAimDir = new Vector2(FacingRight ? 1f : -1f, 0f);
+
         float speed = Crouching ? CrouchSpeed : MoveSpeed;
         Vel.X = moveDir * speed;
 
@@ -109,11 +138,11 @@ public sealed class Hero
             DustTimer -= dt;
             if (DustTimer <= 0f)
             {
-                DustTimer = 0.09f;
+                DustTimer = 0.08f;
                 spawnParticle(
-                    Pos + new Vector2(FacingRight ? -16 : 16, -4),
-                    new Vector2(-moveDir * 50f, -40f - Random.Shared.Next(30)),
-                    new Color(210, 190, 155), 5f);
+                    Pos + new Vector2(FacingRight ? -18 : 18, -4),
+                    new Vector2(-moveDir * 55f, -45f - Random.Shared.Next(30)),
+                    new Color(220, 198, 162), 6f);
             }
         }
 
@@ -121,13 +150,15 @@ public sealed class Hero
         {
             if (input.Down && Pos.Y < groundY - 5f)
             {
-                Pos.Y += 10f;
+                Pos.Y += 12f;
                 OnGround = false;
             }
             else
             {
                 Vel.Y = JumpVel;
                 OnGround = false;
+                VisualScaleX = 0.88f;
+                VisualScaleY = 1.14f;
                 sfx.PlayJump();
             }
         }
@@ -142,9 +173,9 @@ public sealed class Hero
         {
             foreach (var p in platforms)
             {
-                if (Pos.X + 14 >= p.Rect.Left && Pos.X - 14 <= p.Rect.Right)
+                if (Pos.X + 16 >= p.Rect.Left && Pos.X - 16 <= p.Rect.Right)
                 {
-                    if (prevY <= p.Rect.Top + 6 && Pos.Y >= p.Rect.Top)
+                    if (prevY <= p.Rect.Top + 8 && Pos.Y >= p.Rect.Top)
                     {
                         Pos.Y = p.Rect.Top;
                         Vel.Y = 0f;
@@ -161,6 +192,16 @@ public sealed class Hero
             OnGround = true;
         }
 
+        // Smooth landing squash + dust puff
+        if (OnGround && !_wasOnGround)
+        {
+            VisualScaleX = 1.14f;
+            VisualScaleY = 0.87f;
+            for (int i = 0; i < 4; i++)
+                spawnParticle(Pos + new Vector2(Random.Shared.Next(-16, 16), -4), new Vector2(Random.Shared.Next(-70, 70), -35f), new Color(215, 192, 154), 5f);
+        }
+        _wasOnGround = OnGround;
+
         bool wantsFire = CurrentWeapon == WeaponType.HeavyMachine
             ? input.FireHeld
             : (input.FireJustPressed || (input.FireHeld && FireCooldown <= 0f));
@@ -170,20 +211,21 @@ public sealed class Hero
             if (tryKnifeStrike(KnifeHitbox))
             {
                 KnifeTimer = 0.24f;
-                FireCooldown = 0.22f;
+                FireCooldown = 0.20f;
+                VisualScaleX = 1.10f;
                 sfx.PlayKnife();
             }
             else
             {
-                FireWeapon(moveDir, spawnShot, spawnParticle, sfx);
+                FireWeapon(spawnShot, spawnParticle, sfx);
             }
         }
 
         if (input.GrenadeJustPressed && GrenadeCooldown <= 0f && Grenades > 0)
         {
             Grenades--;
-            GrenadeCooldown = 0.42f;
-            Vector2 handPos = Pos + new Vector2(FacingRight ? 18 : -18, Crouching ? -30 : -54);
+            GrenadeCooldown = 0.38f;
+            Vector2 handPos = Pos + new Vector2(FacingRight ? 20 : -20, Crouching ? -34 : -60);
             spawnGrenade(handPos, FacingRight);
             sfx.PlayGrenadeToss();
         }
@@ -203,40 +245,31 @@ public sealed class Hero
     }
 
     private void FireWeapon(
-        float moveDir,
         Action<Vector2, Vector2, WeaponType> spawnShot,
         Action<Vector2, Vector2, Color, float> spawnParticle,
         SoundEngine sfx)
     {
-        Vector2 dir;
-        if (AimingDownAir)
-            dir = new Vector2(0f, 1f);
-        else if (AimingUp && MathF.Abs(moveDir) > 0.1f)
-            dir = Vector2.Normalize(new Vector2(FacingRight ? 0.72f : -0.72f, -0.72f));
-        else if (AimingUp)
-            dir = new Vector2(0f, -1f);
-        else
-            dir = new Vector2(FacingRight ? 1f : -1f, 0f);
-
-        Vector2 muzzle = Pos + new Vector2(
-            dir.X * 28f,
-            Crouching ? -28f : (AimingUp ? -72f : -50f));
+        Vector2 dir = LastAimDir;
+        float weaponLen = CurrentWeapon == WeaponType.Handgun ? 34f : 50f;
+        Vector2 handAnchor = GetWeaponAnchor();
+        Vector2 muzzle = handAnchor + dir * weaponLen;
 
         spawnShot(muzzle, dir, CurrentWeapon);
         ShootAnimTimer = 0.16f;
+        RecoilOffset = CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.RocketLauncher ? 10f : 5f;
 
         spawnParticle(
-            muzzle - dir * 12f,
-            new Vector2((FacingRight ? -75f : 75f) + Random.Shared.Next(-25, 25), -170f - Random.Shared.Next(50)),
+            handAnchor + new Vector2(FacingRight ? -4 : 4, -4),
+            new Vector2((FacingRight ? -85f : 85f) + Random.Shared.Next(-25, 25), -180f - Random.Shared.Next(50)),
             Color.Gold, 4f);
 
         switch (CurrentWeapon)
         {
-            case WeaponType.Handgun: FireCooldown = 0.18f; sfx.PlayHandgun(); break;
+            case WeaponType.Handgun: FireCooldown = 0.17f; sfx.PlayHandgun(); break;
             case WeaponType.HeavyMachine: FireCooldown = 0.068f; sfx.PlayMachineGun(); break;
-            case WeaponType.Shotgun: FireCooldown = 0.55f; sfx.PlayShotgun(); break;
-            case WeaponType.RocketLauncher: FireCooldown = 0.44f; sfx.PlayRocket(); break;
-            case WeaponType.FlameShot: FireCooldown = 0.24f; sfx.PlayFlame(); break;
+            case WeaponType.Shotgun: FireCooldown = 0.48f; sfx.PlayShotgun(); break;
+            case WeaponType.RocketLauncher: FireCooldown = 0.42f; sfx.PlayRocket(); break;
+            case WeaponType.FlameShot: FireCooldown = 0.20f; sfx.PlayFlame(); break;
         }
 
         if (Ammo > 0)
@@ -250,40 +283,79 @@ public sealed class Hero
         }
     }
 
-    public bool TakeHit(SoundEngine sfx)
+    public Vector2 GetWeaponAnchor()
     {
+        float yOff = Crouching ? -36f : (AimingUp ? -74f : -58f);
+        float xOff = FacingRight ? 10f : -10f;
+        return Pos + new Vector2(xOff, yOff) - LastAimDir * RecoilOffset;
+    }
+
+    /// <summary>
+    /// Returns true if hit was registered; out lostLife is true only when HP reaches 0!
+    /// </summary>
+    public bool TakeHit(SoundEngine sfx, out bool lostLife)
+    {
+        lostLife = false;
         if (InvulnTimer > 0f) return false;
-        Lives--;
-        InvulnTimer = 2.2f;
-        CurrentWeapon = WeaponType.Handgun;
-        Ammo = -1;
-        Vel.Y = -280f;
+
+        Hp--;
+        HitFlashTimer = 0.18f;
+        Vel.Y = -220f;
         sfx.PlayEnemyHit();
+
+        if (Hp <= 0)
+        {
+            Lives--;
+            lostLife = true;
+            Hp = MaxHp;
+            InvulnTimer = 2.6f;
+            Grenades = Math.Max(Grenades, 8);
+            if (Lives > 0 && CurrentWeapon != WeaponType.Handgun)
+            {
+                // Keep half ammo on respawn so boss fights feel fair!
+                Ammo = Math.Max(10, Ammo / 2);
+            }
+        }
+        else
+        {
+            InvulnTimer = 1.45f;
+        }
+
         return true;
+    }
+
+    public void Heal(int amount)
+    {
+        Hp = Math.Min(MaxHp, Hp + amount);
     }
 
     public void Draw(SpriteBatch sb, SpriteAtlasManager atlas)
     {
-        if (InvulnTimer > 0f && ((int)(InvulnTimer * 18) % 2 == 0))
+        if (InvulnTimer > 0f && ((int)(InvulnTimer * 16) % 2 == 0))
             return;
 
         bool flip = !FacingRight;
+        Color tint = HitFlashTimer > 0f ? new Color(255, 200, 175) : Color.White;
 
+        // Ground shadow
+        sb.Draw(atlas.Pixel, new Rectangle((int)Pos.X - 24, (int)Pos.Y - 4, 48, 7), Color.Black * 0.32f);
+
+        bool drewNanoHero = false;
         if (atlas.UsingNanoBananaHero)
         {
             int row = 0;
             int frame = 0;
-            float targetH = 88f;
+            float targetH = 104f;
 
             switch (AnimState)
             {
                 case HeroAnimState.Idle:
                     row = 0;
-                    frame = (int)(AnimTimer * 7f) % Math.Max(1, atlas.HeroRows[0].Count);
+                    frame = (int)(AnimTimer * 8f) % Math.Max(1, atlas.HeroRows[0].Count);
                     break;
                 case HeroAnimState.Run:
                     row = 1;
-                    frame = (int)(AnimTimer * 14f) % Math.Max(1, atlas.HeroRows[1].Count);
+                    frame = (int)(AnimTimer * 15f) % Math.Max(1, atlas.HeroRows[1].Count);
                     break;
                 case HeroAnimState.Jump:
                     row = 2;
@@ -293,7 +365,7 @@ public sealed class Hero
                     row = 2;
                     int r2Count = atlas.HeroRows[2].Count;
                     frame = Math.Abs(Vel.X) > 10f ? r2Count - 1 : Math.Max(0, r2Count - 2);
-                    targetH = 68f;
+                    targetH = 78f;
                     break;
                 case HeroAnimState.ShootForward:
                     row = 3;
@@ -310,19 +382,110 @@ public sealed class Hero
                     break;
             }
 
-            if (SpriteAtlasManager.DrawSheetFrame(sb, atlas.HeroSheet, atlas.HeroRows, row, frame, Pos, targetH, flip, Color.White))
+            drewNanoHero = SpriteAtlasManager.DrawSheetFrame(
+                sb, atlas.HeroSheet, atlas.HeroRows, row, frame, Pos, targetH, flip, tint, VisualScaleX, VisualScaleY);
+        }
+
+        if (!drewNanoHero)
+        {
+            DrawProceduralCommando(sb, atlas.Pixel);
+        }
+
+        // DYNAMICALLY EQUIPPED WEAPON IN HERO'S HANDS! (Always visible when holding [H], [S], [R], [F]!)
+        if (KnifeTimer <= 0f)
+        {
+            DrawEquippedWeaponOverlay(sb, atlas);
+        }
+    }
+
+    private void DrawEquippedWeaponOverlay(SpriteBatch sb, SpriteAtlasManager atlas)
+    {
+        Vector2 anchor = GetWeaponAnchor();
+        float aimAngle = MathF.Atan2(LastAimDir.Y, LastAimDir.X);
+        bool flipVert = !FacingRight && MathF.Abs(LastAimDir.X) > 0.1f;
+
+        // 1. Draw Nano Banana Weapon Sprite if upgraded weapon is equipped!
+        if (CurrentWeapon != WeaponType.Handgun)
+        {
+            Vector2 gunCenter = anchor + LastAimDir * 16f;
+            bool drewSprite = false;
+
+            if (atlas.UsingNanoBananaWeapons && atlas.WeaponRows[0].Count >= 4)
             {
-                if (ShootAnimTimer > 0.08f)
+                int weaponIdx = CurrentWeapon switch
                 {
-                    Vector2 muzzle = Pos + new Vector2(FacingRight ? 38 : -38, Crouching ? -30 : (AimingUp ? -80 : -52));
-                    sb.Draw(atlas.Pixel, new Rectangle((int)muzzle.X - 7, (int)muzzle.Y - 7, 14, 14), Color.Yellow * 0.9f);
-                    sb.Draw(atlas.Pixel, new Rectangle((int)muzzle.X - 4, (int)muzzle.Y - 4, 8, 8), Color.White);
-                }
-                return;
+                    WeaponType.HeavyMachine => 0,
+                    WeaponType.Shotgun => 1,
+                    WeaponType.RocketLauncher => 2,
+                    WeaponType.FlameShot => 3,
+                    _ => 0
+                };
+                float gunH = CurrentWeapon switch
+                {
+                    WeaponType.RocketLauncher => 34f,
+                    WeaponType.HeavyMachine => 32f,
+                    WeaponType.FlameShot => 32f,
+                    _ => 26f
+                };
+                drewSprite = SpriteAtlasManager.DrawSheetFrameCentered(
+                    sb, atlas.WeaponsSheet, atlas.WeaponRows, 0, weaponIdx,
+                    gunCenter, gunH, aimAngle, flipX: false, flipY: flipVert, Color.White);
+            }
+
+            if (!drewSprite)
+            {
+                DrawDetailedProceduralWeapon(sb, atlas.Pixel, gunCenter, aimAngle);
             }
         }
 
-        DrawProceduralCommando(sb, atlas.Pixel);
+        // 2. Draw crisp Muzzle Flash Sprite when firing!
+        if (ShootAnimTimer > 0.08f)
+        {
+            float flashDist = CurrentWeapon == WeaponType.Handgun ? 34f : 50f;
+            Vector2 flashPos = anchor + LastAimDir * flashDist;
+            int flashIdx = (CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.FlameShot) ? 5 : 4;
+            float flashH = (CurrentWeapon == WeaponType.Shotgun || CurrentWeapon == WeaponType.FlameShot) ? 46f : 32f;
+
+            bool drewFlash = false;
+            if (atlas.UsingNanoBananaWeapons && atlas.WeaponRows[0].Count >= 6)
+            {
+                drewFlash = SpriteAtlasManager.DrawSheetFrameCentered(
+                    sb, atlas.WeaponsSheet, atlas.WeaponRows, 0, flashIdx,
+                    flashPos, flashH, aimAngle, flipX: false, flipY: false, Color.White);
+            }
+
+            if (!drewFlash)
+            {
+                sb.Draw(atlas.Pixel, flashPos, null, Color.Orange * 0.9f, aimAngle, new Vector2(0.5f), new Vector2(24f, 16f), SpriteEffects.None, 0f);
+                sb.Draw(atlas.Pixel, flashPos, null, Color.Yellow, aimAngle, new Vector2(0.5f), new Vector2(14f, 9f), SpriteEffects.None, 0f);
+            }
+        }
+    }
+
+    private void DrawDetailedProceduralWeapon(SpriteBatch sb, Texture2D px, Vector2 center, float angle)
+    {
+        switch (CurrentWeapon)
+        {
+            case WeaponType.HeavyMachine:
+                sb.Draw(px, center, null, new Color(42, 48, 56), angle, new Vector2(0.5f), new Vector2(46, 13), SpriteEffects.None, 0f);
+                sb.Draw(px, center + new Vector2(0, 6), null, new Color(96, 108, 66), angle, new Vector2(0.5f), new Vector2(14, 11), SpriteEffects.None, 0f); // ammo box
+                sb.Draw(px, center, null, Color.Gold, angle, new Vector2(0.5f), new Vector2(10, 4), SpriteEffects.None, 0f); // brass belt
+                break;
+            case WeaponType.Shotgun:
+                sb.Draw(px, center, null, new Color(138, 76, 38), angle, new Vector2(0.5f), new Vector2(42, 9), SpriteEffects.None, 0f); // wood stock
+                sb.Draw(px, center + LastAimDir * 8f, null, new Color(115, 126, 140), angle, new Vector2(0.5f), new Vector2(30, 6), SpriteEffects.None, 0f); // steel barrel
+                break;
+            case WeaponType.RocketLauncher:
+                sb.Draw(px, center, null, new Color(78, 102, 56), angle, new Vector2(0.5f), new Vector2(52, 16), SpriteEffects.None, 0f); // olive tube
+                sb.Draw(px, center + LastAimDir * 22f, null, new Color(48, 62, 38), angle, new Vector2(0.5f), new Vector2(10, 20), SpriteEffects.None, 0f); // muzzle bell
+                sb.Draw(px, center - LastAimDir * 22f, null, new Color(48, 62, 38), angle, new Vector2(0.5f), new Vector2(10, 19), SpriteEffects.None, 0f); // rear cone
+                break;
+            case WeaponType.FlameShot:
+                sb.Draw(px, center, null, new Color(185, 52, 36), angle, new Vector2(0.5f), new Vector2(46, 12), SpriteEffects.None, 0f); // red body
+                sb.Draw(px, center + new Vector2(0, 7), null, new Color(215, 165, 42), angle, new Vector2(0.5f), new Vector2(18, 10), SpriteEffects.None, 0f); // fuel canister
+                sb.Draw(px, center + LastAimDir * 24f, null, Color.Orange, angle, new Vector2(0.5f), new Vector2(8, 6), SpriteEffects.None, 0f); // pilot flame
+                break;
+        }
     }
 
     private void DrawProceduralCommando(SpriteBatch sb, Texture2D px)
@@ -331,61 +494,33 @@ public sealed class Hero
         int y = (int)Pos.Y;
         int dir = FacingRight ? 1 : -1;
         int bob = AnimState == HeroAnimState.Run ? (int)(MathF.Sin(AnimTimer * 24f) * 4f) : (int)(MathF.Sin(AnimTimer * 6f) * 1.5f);
-        int crouchOff = Crouching ? 20 : 0;
-
-        sb.Draw(px, new Rectangle(x - 20, y - 4, 40, 6), Color.Black * 0.35f);
+        int crouchOff = Crouching ? 22 : 0;
 
         int legSwing = AnimState == HeroAnimState.Run ? (int)(MathF.Sin(AnimTimer * 20f) * 11f) : 0;
         if (!OnGround) legSwing = 8;
-        sb.Draw(px, new Rectangle(x - 10 + legSwing, y - 28 + crouchOff / 2, 10, 22 - crouchOff / 2), new Color(115, 120, 75));
-        sb.Draw(px, new Rectangle(x + 2 - legSwing, y - 28 + crouchOff / 2, 10, 22 - crouchOff / 2), new Color(95, 100, 62));
-        sb.Draw(px, new Rectangle(x - 11 + legSwing, y - 8, 12, 8), new Color(40, 35, 30));
-        sb.Draw(px, new Rectangle(x + 1 - legSwing, y - 8, 12, 8), new Color(40, 35, 30));
+        sb.Draw(px, new Rectangle(x - 11 + legSwing, y - 32 + crouchOff / 2, 11, 25 - crouchOff / 2), new Color(115, 120, 75));
+        sb.Draw(px, new Rectangle(x + 2 - legSwing, y - 32 + crouchOff / 2, 11, 25 - crouchOff / 2), new Color(95, 100, 62));
+        sb.Draw(px, new Rectangle(x - 12 + legSwing, y - 9, 13, 9), new Color(40, 35, 30));
+        sb.Draw(px, new Rectangle(x + 1 - legSwing, y - 9, 13, 9), new Color(40, 35, 30));
 
-        int torsoY = y - 58 + crouchOff + bob;
-        sb.Draw(px, new Rectangle(x - 14, torsoY, 28, 30), new Color(220, 215, 195));
-        sb.Draw(px, new Rectangle(x - 15, torsoY + 2, 30, 26), new Color(120, 126, 72));
-        sb.Draw(px, new Rectangle(x - 12 * dir - 5, torsoY + 6, 10, 20), new Color(92, 80, 50));
+        int torsoY = y - 64 + crouchOff + bob;
+        sb.Draw(px, new Rectangle(x - 15, torsoY, 30, 34), new Color(220, 215, 195));
+        sb.Draw(px, new Rectangle(x - 16, torsoY + 2, 32, 28), new Color(120, 126, 72));
+        sb.Draw(px, new Rectangle(x - 13 * dir - 5, torsoY + 6, 11, 22), new Color(92, 80, 50));
 
-        int headY = torsoY - 22;
-        sb.Draw(px, new Rectangle(x - 11, headY, 22, 22), new Color(245, 198, 152));
-        sb.Draw(px, new Rectangle(x - 12, headY - 5, 24, 9), new Color(242, 195, 65));
-        sb.Draw(px, new Rectangle(x - 12, headY + 2, 24, 5), new Color(220, 32, 32));
+        int headY = torsoY - 24;
+        sb.Draw(px, new Rectangle(x - 12, headY, 24, 24), new Color(245, 198, 152));
+        sb.Draw(px, new Rectangle(x - 13, headY - 6, 26, 10), new Color(242, 195, 65));
+        sb.Draw(px, new Rectangle(x - 13, headY + 2, 26, 6), new Color(220, 32, 32));
         int flutter = (int)(MathF.Sin(AnimTimer * 18f) * 3f);
-        sb.Draw(px, new Rectangle(x - 12 * dir - (dir > 0 ? 10 : -2), headY + 3 + flutter, 10, 4), new Color(200, 25, 25));
-        sb.Draw(px, new Rectangle(x + dir * 4, headY + 9, 4, 4), Color.Black);
+        sb.Draw(px, new Rectangle(x - 13 * dir - (dir > 0 ? 11 : -2), headY + 3 + flutter, 11, 5), new Color(200, 25, 25));
+        sb.Draw(px, new Rectangle(x + dir * 4, headY + 10, 4, 4), Color.Black);
 
         if (KnifeTimer > 0f)
         {
-            int slashX = x + dir * 24;
-            sb.Draw(px, new Rectangle(slashX - 6, torsoY - 12, 14, 48), Color.Cyan * 0.85f);
-            sb.Draw(px, new Rectangle(slashX + dir * 6, torsoY - 6, 8, 36), Color.White * 0.9f);
-        }
-        else if (AimingUp)
-        {
-            sb.Draw(px, new Rectangle(x + dir * 4, headY - 20, 8, 26), new Color(65, 70, 78));
-            if (ShootAnimTimer > 0.06f)
-                sb.Draw(px, new Rectangle(x + dir * 2, headY - 34, 14, 14), Color.Gold);
-        }
-        else
-        {
-            int gunLen = CurrentWeapon == WeaponType.Handgun ? 18 : 30;
-            Color gunCol = CurrentWeapon switch
-            {
-                WeaponType.HeavyMachine => new Color(60, 68, 82),
-                WeaponType.Shotgun => new Color(110, 72, 42),
-                WeaponType.RocketLauncher => new Color(75, 115, 65),
-                WeaponType.FlameShot => new Color(180, 65, 35),
-                _ => new Color(55, 58, 65)
-            };
-            int gx = dir > 0 ? x + 8 : x - 8 - gunLen;
-            sb.Draw(px, new Rectangle(gx, torsoY + 8, gunLen, 9), gunCol);
-            if (ShootAnimTimer > 0.06f)
-            {
-                int fx = dir > 0 ? gx + gunLen : gx - 16;
-                sb.Draw(px, new Rectangle(fx, torsoY + 4, 16, 16), Color.Orange);
-                sb.Draw(px, new Rectangle(fx + 3, torsoY + 7, 10, 10), Color.Yellow);
-            }
+            int slashX = x + dir * 28;
+            sb.Draw(px, new Rectangle(slashX - 6, torsoY - 14, 15, 54), Color.Cyan * 0.85f);
+            sb.Draw(px, new Rectangle(slashX + dir * 6, torsoY - 8, 8, 40), Color.White * 0.9f);
         }
     }
 }
