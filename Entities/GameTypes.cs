@@ -13,11 +13,53 @@ public enum GameScreenState
 
 public enum WeaponType
 {
-    Handgun,       // [P] Infinite
-    HeavyMachine,  // [H] 200 rounds rapid fire
-    Shotgun,       // [S] 30 shells wide fiery blast
-    RocketLauncher,// [R] 20 homing missiles
-    FlameShot      // [F] 30 billowing fireballs
+    Handgun,        // [P] Infinite
+    HeavyMachine,   // [H] 200 rounds rapid fire
+    Shotgun,        // [S] 30 shells wide blast
+    RocketLauncher, // [R] 20 homing rockets
+    FlameShot,      // [F] 30 billowing flames
+    SlugVulcan      // Metal Slug tank twin vulcan!
+}
+
+public readonly record struct WeaponDamageModel(
+    int BaseDamage,
+    float WeakSpotMultiplier,
+    float ArmorMultiplier,
+    float KnockbackForce,
+    bool PiercesArmor,
+    Color SparkColor
+);
+
+public static class WeaponSpecs
+{
+    public static WeaponDamageModel For(WeaponType kind, bool isGrenade = false, bool isKnife = false, bool isSlugCannon = false)
+    {
+        if (isSlugCannon)
+            return new WeaponDamageModel(14, 2.5f, 2.0f, 340f, true, Color.Gold);
+        if (isKnife)
+            return new WeaponDamageModel(5, 1.5f, 1.0f, 280f, true, Color.Cyan);
+        if (isGrenade)
+            return new WeaponDamageModel(9, 2.2f, 1.6f, 240f, true, Color.OrangeRed);
+
+        return kind switch
+        {
+            WeaponType.HeavyMachine => new WeaponDamageModel(1, 2.0f, 0.55f, 120f, false, Color.Yellow),
+            WeaponType.SlugVulcan => new WeaponDamageModel(2, 2.0f, 0.85f, 150f, false, Color.Gold),
+            WeaponType.Shotgun => new WeaponDamageModel(5, 2.2f, 0.90f, 270f, false, Color.Orange),
+            WeaponType.RocketLauncher => new WeaponDamageModel(8, 2.5f, 1.90f, 310f, true, Color.Red),
+            WeaponType.FlameShot => new WeaponDamageModel(2, 2.0f, 0.75f, 95f, false, Color.OrangeRed),
+            _ => new WeaponDamageModel(1, 1.8f, 0.50f, 130f, false, Color.Gold)
+        };
+    }
+
+    public static int InitialAmmo(WeaponType kind) => kind switch
+    {
+        WeaponType.HeavyMachine => 200,
+        WeaponType.Shotgun => 30,
+        WeaponType.RocketLauncher => 20,
+        WeaponType.FlameShot => 30,
+        _ => -1
+    };
 }
 
 public enum HeroAnimState
@@ -28,17 +70,20 @@ public enum HeroAnimState
     Crouch,
     ShootForward,
     ShootUp,
-    KnifeSlash
+    KnifeSlash,
+    VictoryDance
 }
 
 public enum RebelState
 {
+    ParachuteDrop,  // Paratrooper dropping from the sky!
     GoofyIdle,
-    Panic,
+    Panic,          // Helmet flies off separately + jaw drops!
     CombatRun,
     ThrowGrenade,
     ShootRifle,
     CowardFlee,
+    Surrender,
     DefeatedTumble
 }
 
@@ -47,7 +92,8 @@ public enum RebelIdleFlavor
     CampfireCoffee,
     NappingZzz,
     ChattingOnCrate,
-    LeaningWithStraw
+    LeaningWithStraw,
+    BinocularsScout
 }
 
 public enum PowState
@@ -67,11 +113,13 @@ public enum PickupKind
     RocketLauncher,  // [R]
     FlameShot,       // [F]
     GrenadeBox,      // +10 Grenades
-    RoastChicken,    // +1000 PTS & +1 HP
+    RoastChicken,    // +1000 PTS & +2 HP
     GoldCoin,        // +500 PTS
-    Medkit,          // FULL HP RESTORE!
+    RubyGem,         // +1500 PTS
+    Medkit,          // FULL HP RESTORE
     HeartGem,        // +1 HP
-    ExtraLife1Up     // +1 EXTRA LIFE!
+    ExtraLife1Up,    // +1 EXTRA LIFE
+    WrenchRepair     // Repairs Rideable Metal Slug Tank!
 }
 
 public sealed class Projectile
@@ -82,8 +130,14 @@ public sealed class Projectile
     public WeaponType Kind;
     public bool IsGrenade;
     public bool IsTankShell;
-    public bool ShootableByPlayer; // Boss shells can be shot down mid-air!
+    public bool IsSlugCannon;
+    public bool ShootableByPlayer;
     public int Damage = 1;
+    public float WeakSpotMult = 1.8f;
+    public float ArmorMult = 0.5f;
+    public float Knockback = 130f;
+    public bool PiercesArmor;
+    public Color SparkColor = Color.Yellow;
     public float Life = 2.0f;
     public float MaxLife = 2.0f;
     public float Radius = 6f;
