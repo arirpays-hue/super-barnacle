@@ -8,7 +8,7 @@ using Microsoft.Xna.Framework;
 namespace MetalSlugCSharp;
 
 [Activity(
-    Label = "Metal Slug C#",
+    Label = "Metal Slug C# V5",
     MainLauncher = true,
     Exported = true,
     Icon = "@drawable/icon",
@@ -30,13 +30,11 @@ public sealed class MainActivity : AndroidGameActivity
     protected override void OnCreate(Bundle? bundle)
     {
         base.OnCreate(bundle);
-
         RequestWindowFeature(WindowFeatures.NoTitle);
         Window?.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.KeepScreenOn);
 
         _game = new MetalSlugGame(Assets);
         _view = _game.Services.GetService(typeof(View)) as View;
-
         if (_view != null)
             SetContentView(_view);
 
@@ -53,15 +51,10 @@ public sealed class MainActivity : AndroidGameActivity
     private void ApplyImmersiveFullscreen()
     {
         if (Window == null) return;
-
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
-        {
             ApplyImmersiveApi30(Window);
-        }
         else
-        {
             ApplyImmersiveLegacy(Window);
-        }
     }
 
     [SupportedOSPlatform("android30.0")]
