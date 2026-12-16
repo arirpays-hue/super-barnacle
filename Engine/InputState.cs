@@ -6,12 +6,6 @@ using Microsoft.Xna.Framework.Input.Touch;
 
 namespace MetalSlugCSharp.Engine;
 
-/// <summary>
-/// Responsive Multi-Touch Arcade HUD for Android with Safe-Area margins:
-/// Left side: 8-way virtual joystick (Move, Aim Up/Diagonal, Crouch).
-/// Right side: FIRE, JUMP, BOMB buttons.
-/// Top-right: SFX and PAUSE buttons padded away from camera punch-holes.
-/// </summary>
 public sealed class ArcadeInput
 {
     public bool Left { get; private set; }
@@ -22,9 +16,13 @@ public sealed class ArcadeInput
     public bool FireJustPressed { get; private set; }
     public bool JumpJustPressed { get; private set; }
     public bool GrenadeJustPressed { get; private set; }
+    public bool VehicleJustPressed { get; private set; }
     public bool PauseJustPressed { get; private set; }
     public bool MuteJustPressed { get; private set; }
     public bool AnyTapJustPressed { get; private set; }
+
+    public bool ShowSlugButton { get; set; }
+    public bool InsideSlug { get; set; }
 
     private Vector2 _joyCenter = new(162f, 565f);
     private const float JoyBaseRadius = 88f;
@@ -35,24 +33,22 @@ public sealed class ArcadeInput
     private Vector2 _fireBtnCenter;
     private Vector2 _jumpBtnCenter;
     private Vector2 _bombBtnCenter;
+    private Vector2 _slugBtnCenter;
     private Rectangle _pauseBtnRect;
     private Rectangle _muteBtnRect;
 
     private const float FireBtnRadius = 62f;
     private const float JumpBtnRadius = 54f;
     private const float BombBtnRadius = 48f;
+    private const float SlugBtnRadius = 44f;
 
-    private bool _prevFire;
-    private bool _prevJump;
-    private bool _prevBomb;
-    private bool _prevPause;
-    private bool _prevMute;
-    private bool _prevAnyTouch;
+    private bool _prevFire, _prevJump, _prevBomb, _prevSlug, _prevPause, _prevMute, _prevAnyTouch;
     private KeyboardState _prevKb;
 
     public bool FirePressedVisual { get; private set; }
     public bool JumpPressedVisual { get; private set; }
     public bool BombPressedVisual { get; private set; }
+    public bool SlugPressedVisual { get; private set; }
 
     private Texture2D? _circleTex;
 
@@ -62,6 +58,7 @@ public sealed class ArcadeInput
         _fireBtnCenter = new Vector2(virtualW - 128f, virtualH - 142f);
         _jumpBtnCenter = new Vector2(virtualW - 266f, virtualH - 108f);
         _bombBtnCenter = new Vector2(virtualW - 224f, virtualH - 242f);
+        _slugBtnCenter = new Vector2(virtualW - 110f, virtualH - 275f);
         _pauseBtnRect = new Rectangle(virtualW - 102, 24, 58, 42);
         _muteBtnRect = new Rectangle(virtualW - 172, 24, 58, 42);
     }
@@ -74,10 +71,9 @@ public sealed class ArcadeInput
         TouchCollection touches = TouchPanel.GetState();
 
         bool tLeft = false, tRight = false, tUp = false, tDown = false;
-        bool tFire = false, tJump = false, tBomb = false;
+        bool tFire = false, tJump = false, tBomb = false, tSlug = false;
         bool tPause = false, tMute = false;
-        bool anyTouchNow = false;
-        bool joyTouchStillActive = false;
+        bool anyTouchNow = false, joyTouchStillActive = false;
 
         foreach (var tl in touches)
         {
@@ -89,6 +85,7 @@ public sealed class ArcadeInput
 
             if (_pauseBtnRect.Contains((int)p.X, (int)p.Y)) { tPause = true; continue; }
             if (_muteBtnRect.Contains((int)p.X, (int)p.Y)) { tMute = true; continue; }
+            if (ShowSlugButton && Vector2.Distance(p, _slugBtnCenter) <= SlugBtnRadius + 20f) { tSlug = true; continue; }
 
             if (Vector2.Distance(p, _fireBtnCenter) <= FireBtnRadius + 26f) { tFire = true; continue; }
             if (Vector2.Distance(p, _jumpBtnCenter) <= JumpBtnRadius + 24f) { tJump = true; continue; }
@@ -100,15 +97,13 @@ public sealed class ArcadeInput
                 joyTouchStillActive = true;
                 Vector2 delta = p - _joyCenter;
                 float dist = delta.Length();
-                if (dist > JoyBaseRadius)
-                    delta = Vector2.Normalize(delta) * JoyBaseRadius;
+                if (dist > JoyBaseRadius) delta = Vector2.Normalize(delta) * JoyBaseRadius;
                 _joyKnobOffset = delta;
 
                 if (dist >= JoyDeadzone)
                 {
                     float angle = MathF.Atan2(delta.Y, delta.X);
-                    float cos = MathF.Cos(angle);
-                    float sin = MathF.Sin(angle);
+                    float cos = MathF.Cos(angle), sin = MathF.Sin(angle);
                     if (cos < -0.35f) tLeft = true;
                     if (cos > 0.35f) tRight = true;
                     if (sin < -0.38f) tUp = true;
@@ -130,6 +125,7 @@ public sealed class ArcadeInput
         bool kFire = kb.IsKeyDown(Keys.J) || kb.IsKeyDown(Keys.Z) || kb.IsKeyDown(Keys.LeftControl);
         bool kJump = kb.IsKeyDown(Keys.Space) || kb.IsKeyDown(Keys.K) || kb.IsKeyDown(Keys.X);
         bool kBomb = kb.IsKeyDown(Keys.L) || kb.IsKeyDown(Keys.C) || kb.IsKeyDown(Keys.G);
+        bool kSlug = kb.IsKeyDown(Keys.E);
         bool kPause = kb.IsKeyDown(Keys.Escape) || kb.IsKeyDown(Keys.Back);
         bool kMute = kb.IsKeyDown(Keys.M);
         bool kConfirm = kb.IsKeyDown(Keys.Enter) || kb.IsKeyDown(Keys.Space);
@@ -142,6 +138,7 @@ public sealed class ArcadeInput
         bool curFire = tFire || kFire;
         bool curJump = tJump || kJump;
         bool curBomb = tBomb || kBomb;
+        bool curSlug = tSlug || kSlug;
         bool curPause = tPause || kPause;
         bool curMute = tMute || kMute;
 
@@ -149,6 +146,7 @@ public sealed class ArcadeInput
         FireJustPressed = curFire && !_prevFire;
         JumpJustPressed = curJump && !_prevJump;
         GrenadeJustPressed = curBomb && !_prevBomb;
+        VehicleJustPressed = curSlug && !_prevSlug;
         PauseJustPressed = curPause && !_prevPause;
         MuteJustPressed = curMute && !_prevMute;
         AnyTapJustPressed = (anyTouchNow && !_prevAnyTouch) || (kConfirm && !(_prevKb.IsKeyDown(Keys.Enter) || _prevKb.IsKeyDown(Keys.Space)));
@@ -156,10 +154,12 @@ public sealed class ArcadeInput
         FirePressedVisual = tFire;
         JumpPressedVisual = tJump;
         BombPressedVisual = tBomb;
+        SlugPressedVisual = tSlug;
 
         _prevFire = curFire;
         _prevJump = curJump;
         _prevBomb = curBomb;
+        _prevSlug = curSlug;
         _prevPause = curPause;
         _prevMute = curMute;
         _prevAnyTouch = anyTouchNow;
@@ -173,20 +173,12 @@ public sealed class ArcadeInput
         Color[] data = new Color[size * size];
         float r = size * 0.5f;
         for (int y = 0; y < size; y++)
-        {
             for (int x = 0; x < size; x++)
             {
-                float dx = x - r + 0.5f;
-                float dy = y - r + 0.5f;
+                float dx = x - r + 0.5f, dy = y - r + 0.5f;
                 float d = MathF.Sqrt(dx * dx + dy * dy);
-                if (d <= r - 1f)
-                    data[y * size + x] = Color.White;
-                else if (d <= r)
-                    data[y * size + x] = Color.White * (r - d);
-                else
-                    data[y * size + x] = Color.Transparent;
+                data[y * size + x] = d <= r - 1f ? Color.White : (d <= r ? Color.White * (r - d) : Color.Transparent);
             }
-        }
         _circleTex = new Texture2D(gd, size, size);
         _circleTex.SetData(data);
     }
@@ -207,9 +199,12 @@ public sealed class ArcadeInput
         DrawCircle(sb, knobPos, 35f, Color.White * 0.72f);
         DrawCircle(sb, knobPos, 28f, new Color(48, 56, 68) * 0.85f);
 
-        DrawActionButton(sb, px, _fireBtnCenter, FireBtnRadius, "FIRE", new Color(225, 62, 42), FirePressedVisual);
+        DrawActionButton(sb, px, _fireBtnCenter, FireBtnRadius, InsideSlug ? "VULCAN" : "FIRE", new Color(225, 62, 42), FirePressedVisual);
         DrawActionButton(sb, px, _jumpBtnCenter, JumpBtnRadius, "JUMP", new Color(45, 165, 225), JumpPressedVisual);
-        DrawActionButton(sb, px, _bombBtnCenter, BombBtnRadius, "BOMB", new Color(225, 168, 38), BombPressedVisual);
+        DrawActionButton(sb, px, _bombBtnCenter, BombBtnRadius, InsideSlug ? "CANNON" : "BOMB", new Color(225, 168, 38), BombPressedVisual);
+
+        if (ShowSlugButton)
+            DrawActionButton(sb, px, _slugBtnCenter, SlugBtnRadius, InsideSlug ? "EJECT" : "SLUG!", new Color(65, 195, 115), SlugPressedVisual);
 
         DrawRectButton(sb, px, _muteBtnRect, isMuted ? "OFF" : "SFX");
         DrawRectButton(sb, px, _pauseBtnRect, "II");
@@ -217,7 +212,7 @@ public sealed class ArcadeInput
 
     private void DrawActionButton(SpriteBatch sb, Texture2D px, Vector2 center, float radius, string label, Color accent, bool pressed)
     {
-        float alpha = pressed ? 0.88f : 0.50f;
+        float alpha = pressed ? 0.88f : 0.52f;
         float r = pressed ? radius * 0.94f : radius;
         DrawCircle(sb, center, r + 3f, Color.White * (pressed ? 0.9f : 0.42f));
         DrawCircle(sb, center, r, accent * alpha);
@@ -239,8 +234,5 @@ public sealed class ArcadeInput
         sb.Draw(_circleTex, center, null, color, 0f, new Vector2(_circleTex.Width * 0.5f, _circleTex.Height * 0.5f), scale, SpriteEffects.None, 0f);
     }
 
-    public void Dispose()
-    {
-        _circleTex?.Dispose();
-    }
+    public void Dispose() => _circleTex?.Dispose();
 }
