@@ -5,10 +5,6 @@ using MetalSlugCSharp.Engine;
 
 namespace MetalSlugCSharp.Entities;
 
-/// <summary>
-/// Iconic Metal Slug Bearded Blonde POW:
-/// Tied up, breaks free when shot or knifed, salutes ("THANK YOU!"), tosses a supply box, and runs off.
-/// </summary>
 public sealed class Prisoner
 {
     public Vector2 Pos;
@@ -30,7 +26,7 @@ public sealed class Prisoner
     {
         if (State != PowState.TiedUp) return;
         State = PowState.BreakingFree;
-        StateTimer = 0.50f;
+        StateTimer = 0.55f;
         sfx.PlayPowRescue();
         spawnPopup(Pos + new Vector2(0, -94), "THANK YOU!", Color.Cyan);
     }
@@ -43,7 +39,7 @@ public sealed class Prisoner
             case PowState.TiedUp: break;
             case PowState.BreakingFree:
                 StateTimer -= dt;
-                if (StateTimer <= 0f) { State = PowState.Saluting; StateTimer = 0.60f; }
+                if (StateTimer <= 0f) { State = PowState.Saluting; StateTimer = 0.65f; }
                 break;
             case PowState.Saluting:
                 StateTimer -= dt;
@@ -70,28 +66,40 @@ public sealed class Prisoner
     {
         sb.Draw(atlas.Pixel, new Rectangle((int)Pos.X - 20, (int)Pos.Y - 4, 40, 6), Color.Black * 0.30f);
 
-        if (atlas.UsingNanoBananaPow)
+        // 40-Frame Ultra-Smooth POW in modular_weapons_pickups_spritesheet.png (Rows 5 & 6, 20 frames each!)
+        if (atlas.HasWeapons)
         {
-            int frame = State switch
-            {
-                PowState.TiedUp => ((int)(AnimTimer * 2.2f) % 2),
-                PowState.BreakingFree => StateTimer > 0.22f ? 2 : 3,
-                PowState.Saluting => 4,
-                PowState.TossingSupply => StateTimer > 0.22f ? 5 : 7,
-                PowState.RunningAway => 6 + ((int)(AnimTimer * 10f) % 2),
-                _ => 0
-            };
-            bool flip = State == PowState.RunningAway;
-            if (SpriteAtlasManager.DrawSheetFrame(sb, atlas.PowSheet, atlas.PowRows, 0, frame, Pos, 94f, flip, Color.White))
-                return;
-        }
+            int row = 5;
+            int col = 0;
+            bool flip = false;
 
-        var px = atlas.Pixel;
-        int x = (int)Pos.X;
-        int y = (int)Pos.Y;
-        sb.Draw(px, new Rectangle(x - 14, y - 34, 28, 28), new Color(235, 190, 145));
-        sb.Draw(px, new Rectangle(x - 14, y - 16, 28, 14), new Color(165, 142, 100));
-        sb.Draw(px, new Rectangle(x - 11, y - 54, 22, 20), new Color(240, 196, 150));
-        sb.Draw(px, new Rectangle(x - 13, y - 58, 26, 9), new Color(245, 205, 72));
+            switch (State)
+            {
+                case PowState.TiedUp:
+                    row = 5;
+                    col = (int)(AnimTimer * 5f) % 6; // 6-frame tied wiggle
+                    break;
+                case PowState.BreakingFree:
+                    row = 5;
+                    float bp = 1f - Math.Clamp(StateTimer / 0.55f, 0f, 1f);
+                    col = 6 + Math.Clamp((int)(bp * 9f), 0, 8); // breaking ropes + cheering!
+                    break;
+                case PowState.Saluting:
+                    row = 6;
+                    col = 14 + ((int)(AnimTimer * 6f) % 3); // crisp salute!
+                    break;
+                case PowState.TossingSupply:
+                    row = 5;
+                    col = 16 + ((int)(AnimTimer * 8f) % 4); // reaching into pocket & tossing crate!
+                    break;
+                case PowState.RunningAway:
+                    row = 6;
+                    col = 17 + ((int)(AnimTimer * 12f) % 3); // happy sprint off-screen!
+                    flip = true;
+                    break;
+            }
+
+            SpriteAtlasManager.DrawFoot(sb, atlas.WeaponsSheet, SpriteAtlasManager.GetRect(atlas.WeaponsRows, row, col), Pos, 92f, flip, Color.White);
+        }
     }
 }
