@@ -13,19 +13,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare & Auto-Unzip Nano Banana Assets
+      - name: Prepare & Auto-Unzip Nano Banana Assets (7 Sheets)
         shell: bash
         run: |
           set -e
           mkdir -p Assets _zip_tmp
 
-          # 1. If user uploaded NanoBanana_Assets.zip (or any zip with sprites) straight to GitHub, auto-extract it!
           while IFS= read -r -d '' zfile; do
             echo "Found zip archive: $zfile — extracting image files..."
             unzip -o -j "$zfile" "*.png" "*.jpg" "*.jpeg" "*.webp" -d _zip_tmp 2>/dev/null || true
           done < <(find . -maxdepth 3 -type f -iname "*.zip" ! -path "./.git/*" -print0)
 
-          # 2. Collect all sprite/background images from anywhere in repo (Assets/, assets/, root, _zip_tmp) into Assets/
           copy_match() {
             local pattern="$1"
             local target="$2"
@@ -40,7 +38,7 @@ jobs:
               fi
               echo "  [OK] $dest  (from $found)"
             else
-              echo "  [MISSING] No image matching *${pattern}*"
+              echo "  [OPTIONAL/MISSING] No image matching *${pattern}*"
             fi
           }
 
@@ -49,6 +47,8 @@ jobs:
           copy_match "vehicles" "vehicles_boss_spritesheet"
           copy_match "pow" "pow_pickups_spritesheet"
           copy_match "background" "background_warzone"
+          copy_match "weapons" "weapons_projectiles_spritesheet"
+          copy_match "props" "props_platforms_spritesheet"
 
           rm -rf _zip_tmp
 
@@ -57,7 +57,7 @@ jobs:
           IMG_COUNT=$(find Assets -maxdepth 1 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) | wc -l)
           echo "Total images ready for APK: $IMG_COUNT"
           if [ "$IMG_COUNT" -eq 0 ]; then
-            echo "::error::No Nano Banana images found in repository! Upload NanoBanana_Assets.zip (or the 5 images) to the repo."
+            echo "::error::No Nano Banana images found in repository!"
             exit 1
           fi
 
@@ -144,7 +144,7 @@ jobs:
           PACKED_COUNT=$(unzip -l out_apk/MetalSlugCSharp-Signed.apk | grep -icE "assets/.*\.(png|jpg|jpeg|webp)$" || true)
           echo "Packed image count inside APK: $PACKED_COUNT"
           if [ "$PACKED_COUNT" -eq 0 ]; then
-            echo "::error::APK built with 0 images in assets/! Check MetalSlugAndroid.csproj AndroidAsset items."
+            echo "::error::APK built with 0 images in assets/!"
             exit 1
           fi
 
