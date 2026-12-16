@@ -7,11 +7,10 @@ using Microsoft.Xna.Framework.Input.Touch;
 namespace MetalSlugCSharp.Engine;
 
 /// <summary>
-/// Minimalist, responsive Multi-Touch Arcade HUD for Android:
-/// - Left side: 8-way virtual joystick (Move Left/Right, Aim Up/Diagonal, Crouch/Down-Air)
-/// - Right side: 3 responsive arcade action buttons (FIRE, JUMP, BOMB)
-/// - Top-right: PAUSE & MUTE buttons
-/// Also accepts physical Keyboard/Bluetooth controllers seamlessly.
+/// Responsive Multi-Touch Arcade HUD for Android with Safe-Area margins:
+/// Left side: 8-way virtual joystick (Move, Aim Up/Diagonal, Crouch).
+/// Right side: FIRE, JUMP, BOMB buttons.
+/// Top-right: SFX and PAUSE buttons padded away from camera punch-holes.
 /// </summary>
 public sealed class ArcadeInput
 {
@@ -27,9 +26,9 @@ public sealed class ArcadeInput
     public bool MuteJustPressed { get; private set; }
     public bool AnyTapJustPressed { get; private set; }
 
-    private Vector2 _joyCenter = new(142f, 565f);
-    private const float JoyBaseRadius = 86f;
-    private const float JoyDeadzone = 20f;
+    private Vector2 _joyCenter = new(162f, 565f);
+    private const float JoyBaseRadius = 88f;
+    private const float JoyDeadzone = 18f;
     private Vector2 _joyKnobOffset = Vector2.Zero;
     private int _activeJoyTouchId = -1;
 
@@ -39,8 +38,8 @@ public sealed class ArcadeInput
     private Rectangle _pauseBtnRect;
     private Rectangle _muteBtnRect;
 
-    private const float FireBtnRadius = 60f;
-    private const float JumpBtnRadius = 52f;
+    private const float FireBtnRadius = 62f;
+    private const float JumpBtnRadius = 54f;
     private const float BombBtnRadius = 48f;
 
     private bool _prevFire;
@@ -59,12 +58,12 @@ public sealed class ArcadeInput
 
     public void UpdateLayout(int virtualW, int virtualH)
     {
-        _joyCenter = new Vector2(142f, virtualH - 148f);
-        _fireBtnCenter = new Vector2(virtualW - 115f, virtualH - 142f);
-        _jumpBtnCenter = new Vector2(virtualW - 252f, virtualH - 108f);
-        _bombBtnCenter = new Vector2(virtualW - 210f, virtualH - 238f);
-        _pauseBtnRect = new Rectangle(virtualW - 76, 16, 60, 44);
-        _muteBtnRect = new Rectangle(virtualW - 148, 16, 60, 44);
+        _joyCenter = new Vector2(162f, virtualH - 148f);
+        _fireBtnCenter = new Vector2(virtualW - 128f, virtualH - 142f);
+        _jumpBtnCenter = new Vector2(virtualW - 266f, virtualH - 108f);
+        _bombBtnCenter = new Vector2(virtualW - 224f, virtualH - 242f);
+        _pauseBtnRect = new Rectangle(virtualW - 102, 24, 58, 42);
+        _muteBtnRect = new Rectangle(virtualW - 172, 24, 58, 42);
     }
 
     public void Update(float screenScale, int virtualW, int virtualH)
@@ -88,26 +87,21 @@ public sealed class ArcadeInput
             anyTouchNow = true;
             Vector2 p = tl.Position / Math.Max(0.01f, screenScale);
 
-            // Top utility buttons
             if (_pauseBtnRect.Contains((int)p.X, (int)p.Y)) { tPause = true; continue; }
             if (_muteBtnRect.Contains((int)p.X, (int)p.Y)) { tMute = true; continue; }
 
-            // Right-side arcade buttons
-            if (Vector2.Distance(p, _fireBtnCenter) <= FireBtnRadius + 24f) { tFire = true; continue; }
-            if (Vector2.Distance(p, _jumpBtnCenter) <= JumpBtnRadius + 22f) { tJump = true; continue; }
-            if (Vector2.Distance(p, _bombBtnCenter) <= BombBtnRadius + 22f) { tBomb = true; continue; }
+            if (Vector2.Distance(p, _fireBtnCenter) <= FireBtnRadius + 26f) { tFire = true; continue; }
+            if (Vector2.Distance(p, _jumpBtnCenter) <= JumpBtnRadius + 24f) { tJump = true; continue; }
+            if (Vector2.Distance(p, _bombBtnCenter) <= BombBtnRadius + 24f) { tBomb = true; continue; }
 
-            // Left half of screen controls 8-way joystick
-            if (tl.Id == _activeJoyTouchId || (_activeJoyTouchId == -1 && p.X < virtualW * 0.46f && p.Y > 140f))
+            if (tl.Id == _activeJoyTouchId || (_activeJoyTouchId == -1 && p.X < virtualW * 0.45f && p.Y > 140f))
             {
                 _activeJoyTouchId = tl.Id;
                 joyTouchStillActive = true;
                 Vector2 delta = p - _joyCenter;
                 float dist = delta.Length();
                 if (dist > JoyBaseRadius)
-                {
                     delta = Vector2.Normalize(delta) * JoyBaseRadius;
-                }
                 _joyKnobOffset = delta;
 
                 if (dist >= JoyDeadzone)
@@ -126,10 +120,9 @@ public sealed class ArcadeInput
         if (!joyTouchStillActive)
         {
             _activeJoyTouchId = -1;
-            _joyKnobOffset = Vector2.Lerp(_joyKnobOffset, Vector2.Zero, 0.4f);
+            _joyKnobOffset = Vector2.Lerp(_joyKnobOffset, Vector2.Zero, 0.35f);
         }
 
-        // Merge with keyboard / hardware gamepad keys
         bool kLeft = kb.IsKeyDown(Keys.Left) || kb.IsKeyDown(Keys.A);
         bool kRight = kb.IsKeyDown(Keys.Right) || kb.IsKeyDown(Keys.D);
         bool kUp = kb.IsKeyDown(Keys.Up) || kb.IsKeyDown(Keys.W);
@@ -203,32 +196,28 @@ public sealed class ArcadeInput
         EnsureCircleTexture(sb.GraphicsDevice);
         if (_circleTex == null) return;
 
-        // 1. Left 8-Way Virtual Joystick (clean minimalist translucent rings)
         DrawCircle(sb, _joyCenter, JoyBaseRadius + 3f, Color.White * 0.28f);
-        DrawCircle(sb, _joyCenter, JoyBaseRadius, Color.Black * 0.36f);
-        // Subtle 4-way directional ticks
-        sb.Draw(px, new Rectangle((int)_joyCenter.X - 3, (int)(_joyCenter.Y - JoyBaseRadius + 10), 6, 14), Color.White * 0.4f);
-        sb.Draw(px, new Rectangle((int)_joyCenter.X - 3, (int)(_joyCenter.Y + JoyBaseRadius - 24), 6, 14), Color.White * 0.4f);
-        sb.Draw(px, new Rectangle((int)(_joyCenter.X - JoyBaseRadius + 10), (int)_joyCenter.Y - 3, 14, 6), Color.White * 0.4f);
-        sb.Draw(px, new Rectangle((int)(_joyCenter.X + JoyBaseRadius - 24), (int)_joyCenter.Y - 3, 14, 6), Color.White * 0.4f);
+        DrawCircle(sb, _joyCenter, JoyBaseRadius, Color.Black * 0.34f);
+        sb.Draw(px, new Rectangle((int)_joyCenter.X - 3, (int)(_joyCenter.Y - JoyBaseRadius + 10), 6, 14), Up ? Color.Yellow : Color.White * 0.4f);
+        sb.Draw(px, new Rectangle((int)_joyCenter.X - 3, (int)(_joyCenter.Y + JoyBaseRadius - 24), 6, 14), Down ? Color.Yellow : Color.White * 0.4f);
+        sb.Draw(px, new Rectangle((int)(_joyCenter.X - JoyBaseRadius + 10), (int)_joyCenter.Y - 3, 14, 6), Left ? Color.Yellow : Color.White * 0.4f);
+        sb.Draw(px, new Rectangle((int)(_joyCenter.X + JoyBaseRadius - 24), (int)_joyCenter.Y - 3, 14, 6), Right ? Color.Yellow : Color.White * 0.4f);
 
         Vector2 knobPos = _joyCenter + _joyKnobOffset;
         DrawCircle(sb, knobPos, 35f, Color.White * 0.72f);
         DrawCircle(sb, knobPos, 28f, new Color(48, 56, 68) * 0.85f);
 
-        // 2. Right-Side Arcade Action Buttons: FIRE, JUMP, BOMB
         DrawActionButton(sb, px, _fireBtnCenter, FireBtnRadius, "FIRE", new Color(225, 62, 42), FirePressedVisual);
         DrawActionButton(sb, px, _jumpBtnCenter, JumpBtnRadius, "JUMP", new Color(45, 165, 225), JumpPressedVisual);
         DrawActionButton(sb, px, _bombBtnCenter, BombBtnRadius, "BOMB", new Color(225, 168, 38), BombPressedVisual);
 
-        // 3. Top-Right Utility Buttons (MUTE & PAUSE)
         DrawRectButton(sb, px, _muteBtnRect, isMuted ? "OFF" : "SFX");
         DrawRectButton(sb, px, _pauseBtnRect, "II");
     }
 
     private void DrawActionButton(SpriteBatch sb, Texture2D px, Vector2 center, float radius, string label, Color accent, bool pressed)
     {
-        float alpha = pressed ? 0.88f : 0.52f;
+        float alpha = pressed ? 0.88f : 0.50f;
         float r = pressed ? radius * 0.94f : radius;
         DrawCircle(sb, center, r + 3f, Color.White * (pressed ? 0.9f : 0.42f));
         DrawCircle(sb, center, r, accent * alpha);
