@@ -11,11 +11,15 @@ using XnaRect = Microsoft.Xna.Framework.Rectangle;
 namespace MetalSlugCSharp.Engine;
 
 /// <summary>
-/// Android APK Hybrid Asset Engine (v2):
-/// 1. Scans APK Assets/ automatically (case-insensitive + keyword matching).
-/// 2. Decodes PNG, JPEG, AND WebP natively via Android BitmapFactory (never fails on WebP or large images).
-/// 3. Auto-downscales textures above 2048px for 100% GPU compatibility across all Android phones.
-/// 4. Cleans opaque white backgrounds, premultiplies alpha cleanly, and slices all animation rows.
+/// Android APK Hybrid Asset Engine (v3):
+/// Supports all 7 Nano Banana sheets:
+/// 1. hero_spritesheet.png
+/// 2. enemy_spritesheet.png
+/// 3. vehicles_boss_spritesheet.png
+/// 4. pow_pickups_spritesheet.png
+/// 5. background_warzone.jpg
+/// 6. weapons_projectiles_spritesheet.png (Row 0: Weapons+Flashes, Row 1: Projectiles, Row 2: Medkit/1UP/Heart/Parachute)
+/// 7. props_platforms_spritesheet.png (Row 0: Wood Bridge, Row 1: Stone Bridge, Row 2: Sandbags/Barrel/Box/Campfire)
 /// </summary>
 public sealed class SpriteAtlasManager : IDisposable
 {
@@ -33,12 +37,20 @@ public sealed class SpriteAtlasManager : IDisposable
     public Texture2D? PowSheet { get; private set; }
     public List<List<XnaRect>> PowRows { get; private set; } = new();
 
+    public Texture2D? WeaponsSheet { get; private set; }
+    public List<List<XnaRect>> WeaponRows { get; private set; } = new();
+
+    public Texture2D? PropsSheet { get; private set; }
+    public List<List<XnaRect>> PropsRows { get; private set; } = new();
+
     public Texture2D? BackgroundWarzone { get; private set; }
 
     public bool UsingNanoBananaHero => HeroSheet != null && HeroRows.Count >= 4;
     public bool UsingNanoBananaEnemy => EnemySheet != null && EnemyRows.Count >= 4;
     public bool UsingNanoBananaVehicles => VehiclesSheet != null && VehicleRows.Count >= 3;
     public bool UsingNanoBananaPow => PowSheet != null && PowRows.Count >= 2;
+    public bool UsingNanoBananaWeapons => WeaponsSheet != null && WeaponRows.Count >= 3;
+    public bool UsingNanoBananaProps => PropsSheet != null && PropsRows.Count >= 3;
     public bool UsingNanoBananaBg => BackgroundWarzone != null;
 
     public string LoadedSummary { get; private set; } = "";
@@ -63,24 +75,30 @@ public sealed class SpriteAtlasManager : IDisposable
         List<string> discoveredImages = DiscoverAssetImages();
         int loadedSheets = 0;
 
-        var heroRes = TryLoadSheetByKeywords(discoveredImages, new[] { "hero_spritesheet", "hero", "commando", "player" }, expectedRows: 4);
+        var heroRes = TryLoadSheetByKeywords(discoveredImages, new[] { "hero_spritesheet", "hero", "commando" }, expectedRows: 4);
         if (heroRes.tex != null) { HeroSheet = heroRes.tex; HeroRows = heroRes.rows; loadedSheets++; }
 
-        var enemyRes = TryLoadSheetByKeywords(discoveredImages, new[] { "enemy_spritesheet", "enemy", "rebel", "soldier" }, expectedRows: 4);
+        var enemyRes = TryLoadSheetByKeywords(discoveredImages, new[] { "enemy_spritesheet", "enemy", "rebel" }, expectedRows: 4);
         if (enemyRes.tex != null) { EnemySheet = enemyRes.tex; EnemyRows = enemyRes.rows; loadedSheets++; }
 
         var vehRes = TryLoadSheetByKeywords(discoveredImages, new[] { "vehicles_boss_spritesheet", "vehicles", "boss", "tank" }, expectedRows: 3);
         if (vehRes.tex != null) { VehiclesSheet = vehRes.tex; VehicleRows = vehRes.rows; loadedSheets++; }
 
-        var powRes = TryLoadSheetByKeywords(discoveredImages, new[] { "pow_pickups_spritesheet", "pow", "pickup", "prisoner" }, expectedRows: 2);
+        var powRes = TryLoadSheetByKeywords(discoveredImages, new[] { "pow_pickups_spritesheet", "pow", "prisoner" }, expectedRows: 2);
         if (powRes.tex != null) { PowSheet = powRes.tex; PowRows = powRes.rows; loadedSheets++; }
+
+        var weapRes = TryLoadSheetByKeywords(discoveredImages, new[] { "weapons_projectiles_spritesheet", "weapons", "projectiles", "bullets" }, expectedRows: 3);
+        if (weapRes.tex != null) { WeaponsSheet = weapRes.tex; WeaponRows = weapRes.rows; loadedSheets++; }
+
+        var propsRes = TryLoadSheetByKeywords(discoveredImages, new[] { "props_platforms_spritesheet", "props", "platforms", "tileset" }, expectedRows: 3);
+        if (propsRes.tex != null) { PropsSheet = propsRes.tex; PropsRows = propsRes.rows; loadedSheets++; }
 
         var bgRes = TryLoadRawByKeywords(discoveredImages, new[] { "background_warzone", "background", "warzone", "bg" });
         if (bgRes != null) { BackgroundWarzone = bgRes; loadedSheets++; }
 
         LoadedSummary = loadedSheets > 0
-            ? $"NANO BANANA: {loadedSheets}/5"
-            : $"FALLBACK ({discoveredImages.Count} IMGS IN APK)";
+            ? $"NANO BANANA: {loadedSheets}/7"
+            : $"FALLBACK ({discoveredImages.Count} IMGS)";
     }
 
     private List<string> DiscoverAssetImages()
@@ -100,16 +118,12 @@ public sealed class SpriteAtlasManager : IDisposable
                     string full = string.IsNullOrEmpty(path) ? entry : $"{path}/{entry}";
                     string lower = entry.ToLowerInvariant();
                     if (lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg") || lower.EndsWith(".webp"))
-                    {
                         results.Add(full);
-                    }
                     else if (!entry.Contains('.') && lower != "webkit" && lower != "images" && lower != "sounds")
-                    {
                         ScanFolder(full, depth + 1);
-                    }
                 }
             }
-            catch { /* ignore restricted system folders */ }
+            catch { }
         }
 
         ScanFolder("", 0);
@@ -119,21 +133,15 @@ public sealed class SpriteAtlasManager : IDisposable
     private string? FindMatchingAsset(List<string> discovered, string[] keywords)
     {
         foreach (string kw in keywords)
-        {
             foreach (string assetPath in discovered)
-            {
-                string fileName = System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant();
-                if (fileName == kw) return assetPath;
-            }
-        }
+                if (System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant() == kw)
+                    return assetPath;
+
         foreach (string kw in keywords)
-        {
             foreach (string assetPath in discovered)
-            {
-                string fileName = System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant();
-                if (fileName.Contains(kw)) return assetPath;
-            }
-        }
+                if (System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant().Contains(kw))
+                    return assetPath;
+
         return null;
     }
 
@@ -154,9 +162,7 @@ public sealed class SpriteAtlasManager : IDisposable
     {
         string? match = FindMatchingAsset(discovered, keywords);
         if (match == null) return null;
-
-        var decoded = DecodeAndroidAsset(match, cleanWhiteBg: false);
-        return decoded?.tex;
+        return DecodeAndroidAsset(match, cleanWhiteBg: false)?.tex;
     }
 
     private (Texture2D tex, XnaColor[] rawPixels, int w, int h)? DecodeAndroidAsset(string assetPath, bool cleanWhiteBg)
@@ -164,7 +170,6 @@ public sealed class SpriteAtlasManager : IDisposable
         if (_androidAssets == null) return null;
         try
         {
-            // Step 1: Read bounds first to safely cap dimensions <= 2048px for all Android GPUs
             int sampleSize = 1;
             using (Stream boundsStream = _androidAssets.Open(assetPath))
             {
@@ -175,7 +180,6 @@ public sealed class SpriteAtlasManager : IDisposable
                     sampleSize *= 2;
             }
 
-            // Step 2: Decode with Android native BitmapFactory (supports PNG, JPEG, WebP seamlessly!)
             Bitmap? bmp;
             using (Stream dataStream = _androidAssets.Open(assetPath))
             {
@@ -202,17 +206,16 @@ public sealed class SpriteAtlasManager : IDisposable
             for (int i = 0; i < argb.Length; i++)
             {
                 int c = argb[i];
-                byte a = (byte)((c >> 24) & 0xFF);
-                byte r = (byte)((c >> 16) & 0xFF);
-                byte g = (byte)((c >> 8) & 0xFF);
-                byte b = (byte)(c & 0xFF);
-                straightPixels[i] = new XnaColor(r, g, b, a);
+                straightPixels[i] = new XnaColor(
+                    (byte)((c >> 16) & 0xFF),
+                    (byte)((c >> 8) & 0xFF),
+                    (byte)(c & 0xFF),
+                    (byte)((c >> 24) & 0xFF));
             }
 
             if (cleanWhiteBg)
                 SpriteSheetSlicer.CleanBackgroundInPlace(straightPixels, w, h);
 
-            // Premultiply alpha for MonoGame BlendState.AlphaBlend so edges look crisp with zero dark halo
             XnaColor[] premulPixels = new XnaColor[w * h];
             for (int i = 0; i < straightPixels.Length; i++)
             {
@@ -240,6 +243,34 @@ public sealed class SpriteAtlasManager : IDisposable
         Vector2 footPos,
         float targetHeight,
         bool flipX,
+        XnaColor tint,
+        float scaleXMult = 1f,
+        float scaleYMult = 1f)
+    {
+        if (sheet == null || rowIndex < 0 || rowIndex >= rows.Count) return false;
+        var row = rows[rowIndex];
+        if (row.Count == 0) return false;
+
+        XnaRect src = row[Math.Abs(frameIndex) % row.Count];
+        float baseScale = targetHeight / Math.Max(1, src.Height);
+        Vector2 scaleVec = new(baseScale * scaleXMult, baseScale * scaleYMult);
+        Vector2 origin = new(src.Width * 0.5f, src.Height);
+        SpriteEffects fx = flipX ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+        sb.Draw(sheet, footPos, src, tint, 0f, origin, scaleVec, fx, 0f);
+        return true;
+    }
+
+    public static bool DrawSheetFrameCentered(
+        SpriteBatch sb,
+        Texture2D? sheet,
+        List<List<XnaRect>> rows,
+        int rowIndex,
+        int frameIndex,
+        Vector2 centerPos,
+        float targetHeight,
+        float rotation,
+        bool flipX,
+        bool flipY,
         XnaColor tint)
     {
         if (sheet == null || rowIndex < 0 || rowIndex >= rows.Count) return false;
@@ -248,9 +279,11 @@ public sealed class SpriteAtlasManager : IDisposable
 
         XnaRect src = row[Math.Abs(frameIndex) % row.Count];
         float scale = targetHeight / Math.Max(1, src.Height);
-        Vector2 origin = new(src.Width * 0.5f, src.Height);
-        SpriteEffects fx = flipX ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-        sb.Draw(sheet, footPos, src, tint, 0f, origin, scale, fx, 0f);
+        Vector2 origin = new(src.Width * 0.5f, src.Height * 0.5f);
+        SpriteEffects fx = SpriteEffects.None;
+        if (flipX) fx |= SpriteEffects.FlipHorizontally;
+        if (flipY) fx |= SpriteEffects.FlipVertically;
+        sb.Draw(sheet, centerPos, src, tint, rotation, origin, scale, fx, 0f);
         return true;
     }
 
