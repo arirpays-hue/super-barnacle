@@ -8,16 +8,17 @@ namespace MetalSlugCSharp.Entities;
 public sealed class EnemyTank
 {
     public Vector2 Pos;
-    public int Hp = 18;
-    public int MaxHp = 18;
+    public int Hp = 16;
+    public int MaxHp = 16;
     public bool Alive = true;
     public float FireCooldown = 2.2f;
+    public float ChargeTelegraph;
     public float RecoilTimer;
     public float HitFlash;
     public float AnimTimer;
     public bool Activated;
 
-    public Rectangle Hitbox => new((int)Pos.X - 66, (int)Pos.Y - 96, 132, 96);
+    public Rectangle Hitbox => new((int)Pos.X - 72, (int)Pos.Y - 108, 144, 108);
 
     public EnemyTank(Vector2 pos)
     {
@@ -28,13 +29,13 @@ public sealed class EnemyTank
     {
         if (!Alive) return;
         Hp -= dmg;
-        HitFlash = 0.09f;
+        HitFlash = 0.08f;
         if (Hp <= 0)
         {
             Alive = false;
-            spawnExplosion(Pos + new Vector2(0, -45), 1.9f);
-            spawnExplosion(Pos + new Vector2(-34, -24), 1.3f);
-            spawnExplosion(Pos + new Vector2(34, -60), 1.4f);
+            spawnExplosion(Pos + new Vector2(0, -52), 2.0f);
+            spawnExplosion(Pos + new Vector2(-38, -28), 1.4f);
+            spawnExplosion(Pos + new Vector2(38, -68), 1.5f);
             sfx.PlayBigExplosion();
         }
     }
@@ -51,27 +52,32 @@ public sealed class EnemyTank
         if (RecoilTimer > 0f) RecoilTimer -= dt;
 
         float dx = heroPos.X - Pos.X;
-        if (MathF.Abs(dx) < 680f) Activated = true;
+        if (MathF.Abs(dx) < 700f) Activated = true;
         if (!Activated) return;
 
-        // Roll slowly toward a good shelling distance
-        if (dx < -310f)
-            Pos.X -= 55f * dt;
-        else if (dx > -180f && dx < 0f)
-            Pos.X += 38f * dt;
+        if (dx < -340f)
+            Pos.X -= 54f * dt;
+        else if (dx > -190f && dx < 0f)
+            Pos.X += 36f * dt;
 
-        // Damaged smoke
         if (Hp < MaxHp / 2 && Random.Shared.NextDouble() < dt * 10f)
-        {
-            spawnParticle(Pos + new Vector2(Random.Shared.Next(-30, 30), -80), new Vector2(-15, -75), Color.DarkGray, 7f);
-        }
+            spawnParticle(Pos + new Vector2(Random.Shared.Next(-30, 30), -92), new Vector2(-15, -75), Color.DarkGray, 7f);
 
         FireCooldown -= dt;
-        if (FireCooldown <= 0f && MathF.Abs(dx) < 640f)
+        if (FireCooldown <= 0.45f && FireCooldown > 0f && MathF.Abs(dx) < 660f)
         {
-            FireCooldown = 2.35f;
+            ChargeTelegraph = 1f - (FireCooldown / 0.45f);
+        }
+        else
+        {
+            ChargeTelegraph = 0f;
+        }
+
+        if (FireCooldown <= 0f && MathF.Abs(dx) < 660f)
+        {
+            FireCooldown = 2.45f;
             RecoilTimer = 0.25f;
-            Vector2 muzzle = Pos + new Vector2(-68, -62);
+            Vector2 muzzle = Pos + new Vector2(-78, -72);
             spawnShell(muzzle, new Vector2(-320f, -155f));
             sfx.PlayShotgun();
         }
@@ -79,53 +85,73 @@ public sealed class EnemyTank
 
     public void Draw(SpriteBatch sb, SpriteAtlasManager atlas)
     {
-        Color tint = HitFlash > 0f ? Color.OrangeRed : Color.White;
+        Color tint = HitFlash > 0f ? new Color(255, 210, 175) : Color.White;
+        sb.Draw(atlas.Pixel, new Rectangle((int)Pos.X - 68, (int)Pos.Y - 5, 136, 8), Color.Black * 0.35f);
 
-        // 1. Try Nano Banana Vehicles Sheet (Row 0: cute super-deformed heavy tank)
+        bool drew = false;
         if (atlas.UsingNanoBananaVehicles)
         {
             int frame = RecoilTimer > 0.12f ? 3 : ((int)(AnimTimer * 6f) % 3);
-            if (SpriteAtlasManager.DrawSheetFrame(sb, atlas.VehiclesSheet, atlas.VehicleRows, 0, frame, Pos, 118f, flipX: true, tint))
-                return;
+            drew = SpriteAtlasManager.DrawSheetFrame(sb, atlas.VehiclesSheet, atlas.VehicleRows, 0, frame, Pos, 136f, flipX: true, tint);
         }
 
-        // 2. Hybrid Procedural Tank Fallback
-        var px = atlas.Pixel;
-        int x = (int)Pos.X;
-        int y = (int)Pos.Y;
-        int recoil = RecoilTimer > 0f ? 8 : 0;
+        if (!drew)
+        {
+            var px = atlas.Pixel;
+            int x = (int)Pos.X, y = (int)Pos.Y;
+            sb.Draw(px, new Rectangle(x - 66, y - 28, 132, 28), new Color(45, 48, 42));
+            sb.Draw(px, new Rectangle(x - 56, y - 66, 112, 40), new Color(115, 122, 92));
+            sb.Draw(px, new Rectangle(x - 38, y - 102, 76, 38), new Color(132, 140, 104));
+            sb.Draw(px, new Rectangle(x - 82, y - 88, 48, 14), new Color(75, 80, 68));
+        }
 
-        sb.Draw(px, new Rectangle(x - 62, y - 26, 124, 26), new Color(45, 48, 42)); // treads
-        for (int i = -50; i <= 50; i += 20)
-            sb.Draw(px, new Rectangle(x + i - 6, y - 20, 12, 14), new Color(92, 96, 86)); // wheels
-        sb.Draw(px, new Rectangle(x - 54, y - 62, 108, 38), tint == Color.White ? new Color(115, 122, 92) : tint); // hull
-        sb.Draw(px, new Rectangle(x - 36 + recoil, y - 94, 72, 34), tint == Color.White ? new Color(132, 140, 104) : tint); // turret
-        sb.Draw(px, new Rectangle(x - 76 + recoil, y - 82, 44, 14), new Color(75, 80, 68)); // cannon
+        // Cannon firing telegraph glow
+        if (ChargeTelegraph > 0.1f)
+        {
+            int r = (int)(10 + ChargeTelegraph * 10);
+            sb.Draw(atlas.Pixel, new Rectangle((int)Pos.X - 78 - r / 2, (int)Pos.Y - 74 - r / 2, r, r), Color.Orange * (0.4f + 0.6f * ChargeTelegraph));
+        }
+
+        // Mini HP bar when damaged
+        if (Hp < MaxHp)
+        {
+            int bw = 88;
+            int bx = (int)Pos.X - bw / 2;
+            int by = (int)Pos.Y - 134;
+            sb.Draw(atlas.Pixel, new Rectangle(bx - 2, by - 2, bw + 4, 10), Color.Black * 0.75f);
+            sb.Draw(atlas.Pixel, new Rectangle(bx, by, (int)(bw * ((float)Hp / MaxHp)), 6), Color.OrangeRed);
+        }
     }
 }
 
 /// <summary>
-/// End-of-Stage Boss: IRON SLUG BEHEMOTH!
-/// Multi-turret armored war machine with 3 escalating phases, top arcade HP bar,
-/// progressive visual damage (intact -> firing -> burning -> destroyed), and chain explosions!
+/// Upgraded End-of-Stage Boss: IRON SLUG BEHEMOTH!
+/// - Fair 90 HP with 3 clear phases and visible attack charge telegraphs (0.7s glow + audio cue!)
+/// - Shootable red cannon shells (you can shoot them out of the sky!)
+/// - Turret bursts aimed at standing chest height so you can crouch under them or jump on the cover platform!
+/// - Chain-reaction explosion finale!
 /// </summary>
 public sealed class EndStageBoss
 {
     public Vector2 Pos;
-    public int Hp = 120;
-    public int MaxHp = 120;
+    public int Hp = 90;
+    public int MaxHp = 90;
     public bool Active;
     public bool Defeated;
     public float DeathExplosionTimer;
     public float HitFlash;
     public float AnimTimer;
+    public float CannonChargeTimer;
 
-    private float _mainCannonCd = 2.0f;
-    private float _turretBurstCd = 1.4f;
-    private float _reinforceCd = 6.5f;
+    private float _mainCannonCd = 2.6f;
+    private float _turretBurstCd = 2.1f;
+    private float _reinforceCd = 9.0f;
     private float _patrolDir = -1f;
+    private bool _playedChargeSfx;
 
-    public Rectangle Hitbox => new((int)Pos.X - 135, (int)Pos.Y - 220, 270, 220);
+    public int Phase => (float)Hp / MaxHp > 0.66f ? 1 : ((float)Hp / MaxHp > 0.33f ? 2 : 3);
+
+    public Rectangle Hitbox => new((int)Pos.X - 142, (int)Pos.Y - 235, 284, 235);
 
     public EndStageBoss(Vector2 pos)
     {
@@ -136,13 +162,13 @@ public sealed class EndStageBoss
     {
         if (!Active || Defeated) return;
         Hp = Math.Max(0, Hp - dmg);
-        HitFlash = 0.06f;
+        HitFlash = 0.07f;
 
         if (Hp == 0)
         {
             Defeated = true;
-            DeathExplosionTimer = 2.4f;
-            addShake(16f);
+            DeathExplosionTimer = 2.6f;
+            addShake(18f);
             sfx.PlayBigExplosion();
         }
     }
@@ -163,102 +189,114 @@ public sealed class EndStageBoss
         AnimTimer += dt;
         if (HitFlash > 0f) HitFlash -= dt;
 
-        // Glorious 2.4s Metal Slug chain-reaction boss destruction!
         if (Defeated)
         {
             if (DeathExplosionTimer > 0f)
             {
                 DeathExplosionTimer -= dt;
-                if (Random.Shared.NextDouble() < dt * 11f)
+                if (Random.Shared.NextDouble() < dt * 12f)
                 {
-                    Vector2 offset = new(Random.Shared.Next(-120, 120), Random.Shared.Next(-200, -20));
-                    spawnExplosion(Pos + offset, 1.3f + (float)Random.Shared.NextDouble() * 1.1f);
-                    addShake(8f);
+                    Vector2 offset = new(Random.Shared.Next(-130, 130), Random.Shared.Next(-220, -20));
+                    spawnExplosion(Pos + offset, 1.4f + (float)Random.Shared.NextDouble() * 1.1f);
+                    addShake(9f);
                     sfx.PlayExplosion();
                 }
             }
             return;
         }
 
-        // Phase escalation based on HP
-        float hpPct = (float)Hp / MaxHp;
-        int phase = hpPct > 0.66f ? 1 : (hpPct > 0.33f ? 2 : 3);
+        int phase = Phase;
 
-        // Heavy lumbering tank movement
-        float moveSpd = phase == 3 ? 65f : 38f;
+        // Keep boss on the right side of the arena so the player ALWAYS has room to maneuver & dodge!
+        float moveSpd = phase == 3 ? 58f : 34f;
         Pos.X += _patrolDir * moveSpd * dt;
-        if (Pos.X < arenaMinX + 460f) _patrolDir = 1f;
-        if (Pos.X > arenaMaxX - 160f) _patrolDir = -1f;
+        if (Pos.X < arenaMinX + 680f) _patrolDir = 1f;
+        if (Pos.X > arenaMaxX - 180f) _patrolDir = -1f;
 
-        // Smoke & fire particles when damaged
-        if (phase >= 2 && Random.Shared.NextDouble() < dt * (phase == 3 ? 18f : 8f))
+        if (phase >= 2 && Random.Shared.NextDouble() < dt * (phase == 3 ? 16f : 7f))
         {
             spawnParticle(
-                Pos + new Vector2(Random.Shared.Next(-100, 90), Random.Shared.Next(-210, -70)),
+                Pos + new Vector2(Random.Shared.Next(-100, 90), Random.Shared.Next(-220, -70)),
                 new Vector2(Random.Shared.Next(-20, 20), -110f),
                 phase == 3 ? Color.OrangeRed : Color.DimGray, 8f);
         }
 
-        // Main heavy cannon lobbing explosive shells
+        // Main heavy cannon with 0.70s clear warning telegraph!
         _mainCannonCd -= dt;
-        if (_mainCannonCd <= 0f)
+        if (_mainCannonCd <= 0.70f && _mainCannonCd > 0f)
         {
-            _mainCannonCd = phase == 3 ? 1.55f : (phase == 2 ? 2.0f : 2.5f);
-            Vector2 cannonMuzzle = Pos + new Vector2(-130, -110);
-            spawnBossAttack(cannonMuzzle, new Vector2(-330f, -190f), true);
-            if (phase >= 2)
-                spawnBossAttack(cannonMuzzle + new Vector2(10, -55), new Vector2(-430f, -240f), true);
+            CannonChargeTimer = 1f - (_mainCannonCd / 0.70f);
+            if (!_playedChargeSfx)
+            {
+                _playedChargeSfx = true;
+                sfx.PlayBossCharge();
+            }
+        }
+        else if (_mainCannonCd <= 0f)
+        {
+            CannonChargeTimer = 0f;
+            _playedChargeSfx = false;
+            _mainCannonCd = phase == 3 ? 2.4f : (phase == 2 ? 2.8f : 3.2f);
+            Vector2 cannonMuzzle = Pos + new Vector2(-142, -120);
+            // Shootable lobbing artillery shell (player can jump, duck, or shoot it down!)
+            spawnBossAttack(cannonMuzzle, new Vector2(-310f, -210f), true);
+            if (phase == 3)
+                spawnBossAttack(cannonMuzzle + new Vector2(12, -55), new Vector2(-420f, -260f), true);
             addShake(5f);
             sfx.PlayShotgun();
         }
 
-        // Secondary turret rapid bullets
+        // Horizontal turret shot at crouch-dodgeable height (or slightly angled)
         _turretBurstCd -= dt;
         if (_turretBurstCd <= 0f)
         {
-            _turretBurstCd = phase == 3 ? 0.65f : 1.15f;
-            Vector2 turretMuzzle = Pos + new Vector2(-105, -165);
-            Vector2 aim = Vector2.Normalize((heroPos + new Vector2(0, -40)) - turretMuzzle);
-            spawnBossAttack(turretMuzzle, aim * 360f, false);
+            _turretBurstCd = phase == 3 ? 1.55f : (phase == 2 ? 1.85f : 2.25f);
+            Vector2 turretMuzzle = Pos + new Vector2(-115, -60);
+            spawnBossAttack(turretMuzzle, new Vector2(-355f, 0f), false);
             sfx.PlayMachineGun();
         }
 
-        // Drop funny rebel reinforcements in Phase 2+
+        // Occasional single rebel reinforcement in Phase 2+
         _reinforceCd -= dt;
         if (_reinforceCd <= 0f && phase >= 2)
         {
-            _reinforceCd = 7.5f;
-            spawnRebelReinforcement(Pos + new Vector2(-145, 0));
+            _reinforceCd = 10.5f;
+            spawnRebelReinforcement(Pos + new Vector2(-150, 0));
         }
     }
 
     public void Draw(SpriteBatch sb, SpriteAtlasManager atlas)
     {
-        Color tint = HitFlash > 0f ? Color.OrangeRed : Color.White;
+        Color tint = HitFlash > 0f ? new Color(255, 220, 185) : Color.White;
+        sb.Draw(atlas.Pixel, new Rectangle((int)Pos.X - 140, (int)Pos.Y - 6, 280, 10), Color.Black * 0.40f);
 
-        // 1. Try Nano Banana Boss Row (Row 1: 4 damage/firing states!)
+        bool drew = false;
         if (atlas.UsingNanoBananaVehicles)
         {
             float hpPct = (float)Hp / MaxHp;
-            int frame = Defeated ? 3 : (hpPct < 0.38f ? 2 : (((int)(AnimTimer * 5f) % 2 == 0) ? 1 : 0));
-            if (SpriteAtlasManager.DrawSheetFrame(sb, atlas.VehiclesSheet, atlas.VehicleRows, 1, frame, Pos, 255f, flipX: false, tint))
-                return;
+            int frame = Defeated ? 3 : (hpPct < 0.36f ? 2 : (((int)(AnimTimer * 4.5f) % 2 == 0) ? 1 : 0));
+            drew = SpriteAtlasManager.DrawSheetFrame(sb, atlas.VehiclesSheet, atlas.VehicleRows, 1, frame, Pos, 275f, flipX: false, tint);
         }
 
-        // 2. Hybrid Procedural Multi-Turret Boss Fallback
-        var px = atlas.Pixel;
-        int x = (int)Pos.X;
-        int y = (int)Pos.Y;
-        Color steel = tint == Color.White ? new Color(96, 102, 86) : tint;
-        Color darkSteel = new Color(56, 60, 52);
+        if (!drew)
+        {
+            var px = atlas.Pixel;
+            int x = (int)Pos.X, y = (int)Pos.Y;
+            sb.Draw(px, new Rectangle(x - 140, y - 46, 280, 46), new Color(56, 60, 52));
+            sb.Draw(px, new Rectangle(x - 130, y - 134, 260, 92), new Color(96, 102, 86));
+            sb.Draw(px, new Rectangle(x - 94, y - 198, 188, 68), new Color(112, 118, 98));
+            sb.Draw(px, new Rectangle(x - 48, y - 250, 96, 54), new Color(96, 102, 86));
+            sb.Draw(px, new Rectangle(x - 175, y - 120, 58, 22), new Color(56, 60, 52));
+        }
 
-        sb.Draw(px, new Rectangle(x - 135, y - 42, 270, 42), darkSteel); // giant treads
-        sb.Draw(px, new Rectangle(x - 125, y - 125, 250, 86), steel); // main chassis
-        sb.Draw(px, new Rectangle(x - 90, y - 185, 175, 64), new Color(112, 118, 98)); // mid deck
-        sb.Draw(px, new Rectangle(x - 46, y - 235, 92, 52), steel); // command tower
-        // Heavy cannons
-        sb.Draw(px, new Rectangle(x - 165, y - 110, 55, 20), darkSteel);
-        sb.Draw(px, new Rectangle(x - 135, y - 165, 50, 14), darkSteel);
-        sb.Draw(px, new Rectangle(x - 75, y - 220, 38, 10), darkSteel);
+        // Pulsing Cannon Charge Telegraph Warning!
+        if (CannonChargeTimer > 0.02f && !Defeated)
+        {
+            int sz = (int)(18 + CannonChargeTimer * 32);
+            Vector2 m = Pos + new Vector2(-142, -120);
+            sb.Draw(atlas.Pixel, new Rectangle((int)m.X - sz / 2, (int)m.Y - sz / 2, sz, sz), Color.OrangeRed * (0.45f + 0.55f * CannonChargeTimer));
+            int inner = sz / 2;
+            sb.Draw(atlas.Pixel, new Rectangle((int)m.X - inner / 2, (int)m.Y - inner / 2, inner, inner), Color.Yellow);
+        }
     }
 }
