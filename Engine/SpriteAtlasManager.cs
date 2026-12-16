@@ -2,32 +2,36 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Android.Content.Res;
+using Android.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using XnaColor = Microsoft.Xna.Framework.Color;
+using XnaRect = Microsoft.Xna.Framework.Rectangle;
 
 namespace MetalSlugCSharp.Engine;
 
 /// <summary>
-/// Android APK Hybrid Asset Engine:
-/// 1. Reads Nano Banana sprite sheets packed inside the APK's Assets/ folder via Android AssetManager.
-/// 2. Copies streams to a seekable MemoryStream before Texture2D.FromStream (prevents Android stream crash!).
-/// 3. Missing files seamlessly fall back to built-in animated pixel-art sprites.
+/// Android APK Hybrid Asset Engine (v2):
+/// 1. Scans APK Assets/ automatically (case-insensitive + keyword matching).
+/// 2. Decodes PNG, JPEG, AND WebP natively via Android BitmapFactory (never fails on WebP or large images).
+/// 3. Auto-downscales textures above 2048px for 100% GPU compatibility across all Android phones.
+/// 4. Cleans opaque white backgrounds, premultiplies alpha cleanly, and slices all animation rows.
 /// </summary>
 public sealed class SpriteAtlasManager : IDisposable
 {
     public Texture2D Pixel { get; }
 
     public Texture2D? HeroSheet { get; private set; }
-    public List<List<Rectangle>> HeroRows { get; private set; } = new();
+    public List<List<XnaRect>> HeroRows { get; private set; } = new();
 
     public Texture2D? EnemySheet { get; private set; }
-    public List<List<Rectangle>> EnemyRows { get; private set; } = new();
+    public List<List<XnaRect>> EnemyRows { get; private set; } = new();
 
     public Texture2D? VehiclesSheet { get; private set; }
-    public List<List<Rectangle>> VehicleRows { get; private set; } = new();
+    public List<List<XnaRect>> VehicleRows { get; private set; } = new();
 
     public Texture2D? PowSheet { get; private set; }
-    public List<List<Rectangle>> PowRows { get; private set; } = new();
+    public List<List<XnaRect>> PowRows { get; private set; } = new();
 
     public Texture2D? BackgroundWarzone { get; private set; }
 
@@ -48,7 +52,7 @@ public sealed class SpriteAtlasManager : IDisposable
         _gd = gd;
         _androidAssets = androidAssets;
         Pixel = new Texture2D(gd, 1, 1);
-        Pixel.SetData(new[] { Color.White });
+        Pixel.SetData(new[] { XnaColor.White });
         _ownedTextures.Add(Pixel);
 
         LoadAllAssets();
@@ -56,96 +60,193 @@ public sealed class SpriteAtlasManager : IDisposable
 
     private void LoadAllAssets()
     {
+        List<string> discoveredImages = DiscoverAssetImages();
         int loadedSheets = 0;
 
-        HeroSheet = TryLoadSheet(new[] { "hero_spritesheet.png", "hero_spritesheet.jpg" });
-        if (HeroSheet != null) { HeroRows = SpriteSheetSlicer.SliceIntoRows(HeroSheet, 4); loadedSheets++; }
+        var heroRes = TryLoadSheetByKeywords(discoveredImages, new[] { "hero_spritesheet", "hero", "commando", "player" }, expectedRows: 4);
+        if (heroRes.tex != null) { HeroSheet = heroRes.tex; HeroRows = heroRes.rows; loadedSheets++; }
 
-        EnemySheet = TryLoadSheet(new[] { "enemy_spritesheet.png", "enemy_spritesheet.jpg" });
-        if (EnemySheet != null) { EnemyRows = SpriteSheetSlicer.SliceIntoRows(EnemySheet, 4); loadedSheets++; }
+        var enemyRes = TryLoadSheetByKeywords(discoveredImages, new[] { "enemy_spritesheet", "enemy", "rebel", "soldier" }, expectedRows: 4);
+        if (enemyRes.tex != null) { EnemySheet = enemyRes.tex; EnemyRows = enemyRes.rows; loadedSheets++; }
 
-        VehiclesSheet = TryLoadSheet(new[] { "vehicles_boss_spritesheet.png", "vehicles_boss_spritesheet.jpg" });
-        if (VehiclesSheet != null) { VehicleRows = SpriteSheetSlicer.SliceIntoRows(VehiclesSheet, 3); loadedSheets++; }
+        var vehRes = TryLoadSheetByKeywords(discoveredImages, new[] { "vehicles_boss_spritesheet", "vehicles", "boss", "tank" }, expectedRows: 3);
+        if (vehRes.tex != null) { VehiclesSheet = vehRes.tex; VehicleRows = vehRes.rows; loadedSheets++; }
 
-        PowSheet = TryLoadSheet(new[] { "pow_pickups_spritesheet.png", "pow_pickups_spritesheet.jpg" });
-        if (PowSheet != null) { PowRows = SpriteSheetSlicer.SliceIntoRows(PowSheet, 2); loadedSheets++; }
+        var powRes = TryLoadSheetByKeywords(discoveredImages, new[] { "pow_pickups_spritesheet", "pow", "pickup", "prisoner" }, expectedRows: 2);
+        if (powRes.tex != null) { PowSheet = powRes.tex; PowRows = powRes.rows; loadedSheets++; }
 
-        BackgroundWarzone = TryLoadRawTexture(new[] { "background_warzone.jpg", "background_warzone.jpeg", "background_warzone.png" });
-        if (BackgroundWarzone != null) loadedSheets++;
+        var bgRes = TryLoadRawByKeywords(discoveredImages, new[] { "background_warzone", "background", "warzone", "bg" });
+        if (bgRes != null) { BackgroundWarzone = bgRes; loadedSheets++; }
 
         LoadedSummary = loadedSheets > 0
             ? $"NANO BANANA: {loadedSheets}/5"
-            : "PIXEL-ART FALLBACK";
+            : $"FALLBACK ({discoveredImages.Count} IMGS IN APK)";
     }
 
-    private Texture2D? TryLoadSheet(string[] names)
+    private List<string> DiscoverAssetImages()
     {
-        var raw = TryLoadRawTexture(names);
-        if (raw == null) return null;
-        var cleaned = SpriteSheetSlicer.CleanBackgroundIfOpaque(_gd, raw);
-        if (cleaned != raw)
-            _ownedTextures.Add(cleaned);
-        return cleaned;
-    }
+        List<string> results = new();
+        if (_androidAssets == null) return results;
 
-    private Texture2D? TryLoadRawTexture(string[] names)
-    {
-        foreach (string name in names)
+        void ScanFolder(string path, int depth)
         {
-            // 1. Primary path: Android APK Assets via AssetManager
-            if (_androidAssets != null)
-            {
-                try
-                {
-                    using Stream assetStream = _androidAssets.Open(name);
-                    using MemoryStream ms = new();
-                    assetStream.CopyTo(ms);
-                    ms.Position = 0;
-                    var tex = Texture2D.FromStream(_gd, ms);
-                    _ownedTextures.Add(tex);
-                    return tex;
-                }
-                catch
-                {
-                    // Asset not present in APK yet; try next candidate
-                }
-            }
-
-            // 2. Secondary path: MonoGame TitleContainer
+            if (depth > 2) return;
             try
             {
-                using Stream stream = TitleContainer.OpenStream(name);
-                using MemoryStream ms = new();
-                stream.CopyTo(ms);
-                ms.Position = 0;
-                var tex = Texture2D.FromStream(_gd, ms);
-                _ownedTextures.Add(tex);
-                return tex;
+                string[]? entries = _androidAssets.List(path);
+                if (entries == null) return;
+                foreach (string entry in entries)
+                {
+                    string full = string.IsNullOrEmpty(path) ? entry : $"{path}/{entry}";
+                    string lower = entry.ToLowerInvariant();
+                    if (lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg") || lower.EndsWith(".webp"))
+                    {
+                        results.Add(full);
+                    }
+                    else if (!entry.Contains('.') && lower != "webkit" && lower != "images" && lower != "sounds")
+                    {
+                        ScanFolder(full, depth + 1);
+                    }
+                }
             }
-            catch
+            catch { /* ignore restricted system folders */ }
+        }
+
+        ScanFolder("", 0);
+        return results;
+    }
+
+    private string? FindMatchingAsset(List<string> discovered, string[] keywords)
+    {
+        foreach (string kw in keywords)
+        {
+            foreach (string assetPath in discovered)
             {
-                // Ignore missing asset
+                string fileName = System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant();
+                if (fileName == kw) return assetPath;
+            }
+        }
+        foreach (string kw in keywords)
+        {
+            foreach (string assetPath in discovered)
+            {
+                string fileName = System.IO.Path.GetFileNameWithoutExtension(assetPath).ToLowerInvariant();
+                if (fileName.Contains(kw)) return assetPath;
             }
         }
         return null;
     }
 
+    private (Texture2D? tex, List<List<XnaRect>> rows) TryLoadSheetByKeywords(List<string> discovered, string[] keywords, int expectedRows)
+    {
+        string? match = FindMatchingAsset(discovered, keywords);
+        if (match == null) return (null, new List<List<XnaRect>>());
+
+        var decoded = DecodeAndroidAsset(match, cleanWhiteBg: true);
+        if (decoded == null) return (null, new List<List<XnaRect>>());
+
+        var (tex, rawPixels, w, h) = decoded.Value;
+        var rows = SpriteSheetSlicer.SliceIntoRows(rawPixels, w, h, expectedRows);
+        return (tex, rows);
+    }
+
+    private Texture2D? TryLoadRawByKeywords(List<string> discovered, string[] keywords)
+    {
+        string? match = FindMatchingAsset(discovered, keywords);
+        if (match == null) return null;
+
+        var decoded = DecodeAndroidAsset(match, cleanWhiteBg: false);
+        return decoded?.tex;
+    }
+
+    private (Texture2D tex, XnaColor[] rawPixels, int w, int h)? DecodeAndroidAsset(string assetPath, bool cleanWhiteBg)
+    {
+        if (_androidAssets == null) return null;
+        try
+        {
+            // Step 1: Read bounds first to safely cap dimensions <= 2048px for all Android GPUs
+            int sampleSize = 1;
+            using (Stream boundsStream = _androidAssets.Open(assetPath))
+            {
+                var boundsOpts = new BitmapFactory.Options { InJustDecodeBounds = true };
+                BitmapFactory.DecodeStream(boundsStream, null, boundsOpts);
+                int maxDim = Math.Max(boundsOpts.OutWidth, boundsOpts.OutHeight);
+                while (maxDim / sampleSize > 2048)
+                    sampleSize *= 2;
+            }
+
+            // Step 2: Decode with Android native BitmapFactory (supports PNG, JPEG, WebP seamlessly!)
+            Bitmap? bmp;
+            using (Stream dataStream = _androidAssets.Open(assetPath))
+            {
+                var opts = new BitmapFactory.Options
+                {
+                    InScaled = false,
+                    InSampleSize = sampleSize,
+                    InPreferredConfig = Bitmap.Config.Argb8888,
+                    InPremultiplied = false
+                };
+                bmp = BitmapFactory.DecodeStream(dataStream, null, opts);
+            }
+
+            if (bmp == null) return null;
+
+            int w = bmp.Width;
+            int h = bmp.Height;
+            int[] argb = new int[w * h];
+            bmp.GetPixels(argb, 0, w, 0, 0, w, h);
+            bmp.Recycle();
+            bmp.Dispose();
+
+            XnaColor[] straightPixels = new XnaColor[w * h];
+            for (int i = 0; i < argb.Length; i++)
+            {
+                int c = argb[i];
+                byte a = (byte)((c >> 24) & 0xFF);
+                byte r = (byte)((c >> 16) & 0xFF);
+                byte g = (byte)((c >> 8) & 0xFF);
+                byte b = (byte)(c & 0xFF);
+                straightPixels[i] = new XnaColor(r, g, b, a);
+            }
+
+            if (cleanWhiteBg)
+                SpriteSheetSlicer.CleanBackgroundInPlace(straightPixels, w, h);
+
+            // Premultiply alpha for MonoGame BlendState.AlphaBlend so edges look crisp with zero dark halo
+            XnaColor[] premulPixels = new XnaColor[w * h];
+            for (int i = 0; i < straightPixels.Length; i++)
+            {
+                XnaColor p = straightPixels[i];
+                premulPixels[i] = XnaColor.FromNonPremultiplied(p.R, p.G, p.B, p.A);
+            }
+
+            Texture2D tex = new(_gd, w, h, false, SurfaceFormat.Color);
+            tex.SetData(premulPixels);
+            _ownedTextures.Add(tex);
+            return (tex, straightPixels, w, h);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static bool DrawSheetFrame(
         SpriteBatch sb,
         Texture2D? sheet,
-        List<List<Rectangle>> rows,
+        List<List<XnaRect>> rows,
         int rowIndex,
         int frameIndex,
         Vector2 footPos,
         float targetHeight,
         bool flipX,
-        Color tint)
+        XnaColor tint)
     {
         if (sheet == null || rowIndex < 0 || rowIndex >= rows.Count) return false;
         var row = rows[rowIndex];
         if (row.Count == 0) return false;
 
-        Rectangle src = row[Math.Abs(frameIndex) % row.Count];
+        XnaRect src = row[Math.Abs(frameIndex) % row.Count];
         float scale = targetHeight / Math.Max(1, src.Height);
         Vector2 origin = new(src.Width * 0.5f, src.Height);
         SpriteEffects fx = flipX ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
