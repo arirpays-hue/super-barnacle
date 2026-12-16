@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
@@ -37,9 +38,7 @@ public sealed class MainActivity : AndroidGameActivity
         _view = _game.Services.GetService(typeof(View)) as View;
 
         if (_view != null)
-        {
             SetContentView(_view);
-        }
 
         ApplyImmersiveFullscreen();
         _game.Run();
@@ -48,41 +47,51 @@ public sealed class MainActivity : AndroidGameActivity
     public override void OnWindowFocusChanged(bool hasFocus)
     {
         base.OnWindowFocusChanged(hasFocus);
-        if (hasFocus)
-        {
-            ApplyImmersiveFullscreen();
-        }
+        if (hasFocus) ApplyImmersiveFullscreen();
     }
 
     private void ApplyImmersiveFullscreen()
     {
         if (Window == null) return;
 
-        if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
-            Window.SetDecorFitsSystemWindows(false);
-            var controller = Window.InsetsController;
-            if (controller != null)
-            {
-                controller.Hide(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
-                controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
-            }
+            ApplyImmersiveApi30(Window);
         }
         else
         {
-#pragma warning disable CA1422
-            var decor = Window.DecorView;
-            if (decor != null)
-            {
-                decor.SystemUiVisibility = (StatusBarVisibility)(
-                    SystemUiFlags.LayoutStable
-                    | SystemUiFlags.LayoutHideNavigation
-                    | SystemUiFlags.LayoutFullscreen
-                    | SystemUiFlags.HideNavigation
-                    | SystemUiFlags.Fullscreen
-                    | SystemUiFlags.ImmersiveSticky);
-            }
-#pragma warning restore CA1422
+            ApplyImmersiveLegacy(Window);
         }
+    }
+
+    [SupportedOSPlatform("android30.0")]
+    private static void ApplyImmersiveApi30(Window window)
+    {
+#pragma warning disable CA1422
+        window.SetDecorFitsSystemWindows(false);
+#pragma warning restore CA1422
+        var controller = window.InsetsController;
+        if (controller != null)
+        {
+            controller.Hide(WindowInsets.Type.StatusBars() | WindowInsets.Type.NavigationBars());
+            controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+        }
+    }
+
+    private static void ApplyImmersiveLegacy(Window window)
+    {
+#pragma warning disable CS0618, CA1422
+        var decor = window.DecorView;
+        if (decor != null)
+        {
+            decor.SystemUiVisibility = (StatusBarVisibility)(
+                SystemUiFlags.LayoutStable
+                | SystemUiFlags.LayoutHideNavigation
+                | SystemUiFlags.LayoutFullscreen
+                | SystemUiFlags.HideNavigation
+                | SystemUiFlags.Fullscreen
+                | SystemUiFlags.ImmersiveSticky);
+        }
+#pragma warning restore CS0618, CA1422
     }
 }
