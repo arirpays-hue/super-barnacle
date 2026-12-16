@@ -123,7 +123,7 @@ public sealed class EnemyTank
 /// - Col 0: Giant Armored Boss Hull
 /// - Col 1: Separate Recoiling Heavy Main Cannon!
 /// - Col 2: Separate Aiming Upper Turret!
-/// - Cols 4..7: 4-Stage Opening & Blazing Glowing Core Vent (CLOSED -> WARM -> OPEN -> BLAZING)!
+/// - Cols 4..7: 4-Stage Opening and Blazing Glowing Core Vent (CLOSED -> WARM -> OPEN -> BLAZING)!
 /// - Col 11: Spinning Command Radar Dish!
 /// </summary>
 public sealed class EndStageBoss
@@ -189,7 +189,7 @@ public sealed class EndStageBoss
         HitFlash = 0.07f;
 
         if (Random.Shared.NextDouble() < 0.45 || finalDmg >= 6)
-            spawnPopup(hitPos + new Vector2(0, -18), $"{tag} -{finalDmg}", tagColor, 2);
+            spawnPopup(hitPos + new Vector2(0, -18), $"{tag} -{finalDmg}", tagColor);
 
         if (Hp == 0)
         {
@@ -240,7 +240,7 @@ public sealed class EndStageBoss
             {
                 HatchCycleTimer = 3.4f;
                 sfx.PlayBossCharge();
-                spawnPopup(Pos + new Vector2(-40, -245), "CORE VENT OPEN! SHOOT TOP!", Color.LimeGreen, 2);
+                spawnPopup(Pos + new Vector2(-40, -245), "CORE VENT OPEN! SHOOT TOP!", Color.LimeGreen);
             }
             else HatchCycleTimer = 4.5f;
         }
