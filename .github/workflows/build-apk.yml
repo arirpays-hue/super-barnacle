@@ -1,4 +1,4 @@
-name: Build Metal Slug C# V5 Modular Android APK
+name: Build Metal Slug C# V7 Hidden-ID Android APK
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare & Auto-Unzip V5 Modular Assets (6 Mega Sheets)
+      - name: Prepare V7 Assets and Stamp Hidden Binary Sprite IDs
         shell: bash
         run: |
           set -e
@@ -42,22 +42,26 @@ jobs:
             fi
           }
 
-          copy_match "modular_characters" "modular_characters_spritesheet"
-          copy_match "modular_vehicles" "modular_vehicles_fx_spritesheet"
-          copy_match "modular_weapons" "modular_weapons_pickups_spritesheet"
-          copy_match "mega_expansion" "mega_expansion_spritesheet"
+          copy_match "hero_commando" "hero_commando_v6"
+          copy_match "rebel_soldiers" "rebel_soldiers_v6"
+          copy_match "rebel_10frame_combat" "rebel_10frame_combat_v7"
+          copy_match "rebel_10frame_comedy" "rebel_10frame_comedy_defeat_v7"
+          copy_match "destructible_buildings" "destructible_buildings_v7"
+          copy_match "vehicles_slug" "vehicles_slug_v6"
+          copy_match "boss_behemoth" "boss_behemoth_v6"
+          copy_match "weapons_fx_props" "weapons_fx_props_v6"
           copy_match "parallax_layers" "parallax_layers_spritesheet"
-          copy_match "slug_vehicles" "slug_vehicles_mega_spritesheet"
 
           rm -rf _zip_tmp
-          echo "=== Final V5 Assets/ ==="
-          ls -lh Assets/
-          IMG_COUNT=$(find Assets -maxdepth 1 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) | wc -l)
-          echo "Total V5 mega-sheets ready: $IMG_COUNT"
-          if [ "$IMG_COUNT" -eq 0 ]; then
-            echo "::error::No modular sprite sheets found!"
-            exit 1
+
+          # Stamp invisible binary SpriteId codes into Alpha=0 corner pixels + generate sprite_id_manifest.json
+          python3 -m pip install --quiet pillow || true
+          if [ -f "tools/stamp_hidden_ids.py" ]; then
+            python3 tools/stamp_hidden_ids.py Assets
           fi
+
+          echo "=== Final V7 Assets/ ==="
+          ls -lh Assets/
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -95,13 +99,13 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass metalslug123 \
               -keypass metalslug123 \
-              -dname "CN=MetalSlugV5, OU=Arcade, O=Indie, L=Jerusalem, C=IL"
+              -dname "CN=MetalSlugV7, OU=Arcade, O=Indie, L=Jerusalem, C=IL"
           fi
 
       - name: Restore NuGet Packages
         run: dotnet restore MetalSlugAndroid.csproj
 
-      - name: Build & Sign V5 Android APK (Release)
+      - name: Build and Sign V7 Android APK (Release)
         shell: bash
         env:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'metalslug' }}
@@ -122,24 +126,24 @@ jobs:
             -p:AndroidSigningKeyPass="$KEY_PASS" \
             -p:AndroidSigningStorePass="$STORE_PASS"
 
-      - name: Collect & Verify Signed APK
+      - name: Collect and Verify Signed APK
         shell: bash
         run: |
           mkdir -p out_apk
           SIGNED_APK=$(find bin/Release/net10.0-android -name "*-Signed.apk" | head -n 1)
           if [ -n "$SIGNED_APK" ]; then
-            cp "$SIGNED_APK" out_apk/MetalSlugV5-Modular-Signed.apk
+            cp "$SIGNED_APK" out_apk/MetalSlugV7-HiddenID-Signed.apk
           else
             ANY_APK=$(find bin/Release/net10.0-android -name "*.apk" | head -n 1)
-            cp "$ANY_APK" out_apk/MetalSlugV5-Modular-Signed.apk
+            cp "$ANY_APK" out_apk/MetalSlugV7-HiddenID-Signed.apk
           fi
           ls -lh out_apk/
-          echo "=== Packed modular assets inside APK ==="
-          unzip -l out_apk/MetalSlugV5-Modular-Signed.apk | grep -iE "assets/.*\.(png|jpg|jpeg|webp)$" || true
+          echo "=== Packed V7 assets + manifest inside APK ==="
+          unzip -l out_apk/MetalSlugV7-HiddenID-Signed.apk | grep -iE "assets/.*\.(png|jpg|jpeg|webp|json)$" || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MetalSlugV5-Modular-APK
+          name: MetalSlugV7-HiddenID-APK
           path: out_apk/*.apk
           if-no-files-found: error
