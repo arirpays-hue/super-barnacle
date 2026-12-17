@@ -111,6 +111,7 @@ public sealed class MetalSlugGame : Game
                 _world.Boss.Active = true;
                 _world.Boss.Defeated = false;
                 _world.Boss.HatchOpen = false;
+                _world.Boss.ResetParts();
             }
         }
 
@@ -341,6 +342,7 @@ public sealed class MetalSlugGame : Game
 
         foreach (var c in _world.Crates) if (c.HitFlash > 0f) c.HitFlash -= dt;
         foreach (var b in _world.Barrels) if (b.HitFlash > 0f) b.HitFlash -= dt;
+        foreach (var bldg in _world.Buildings) bldg.Update(dt, SpawnParticle);
 
         Rectangle pHit = ActivePlayerHitbox;
         foreach (var item in _world.Pickups)
@@ -594,6 +596,18 @@ public sealed class MetalSlugGame : Game
                         { pow.Free((pos, txt, col) => SpawnPopup(pos, txt, col, 2), _sfx); _hero.PowsRescued++; AddScore(500); p.Alive = false; break; }
 
                 if (p.Alive)
+                    foreach (var bldg in _world.Buildings)
+                        if (!bldg.IsDestroyed && pBox.Intersects(bldg.Hitbox))
+                        {
+                            bldg.TakeDamage(p.Damage, SpawnExplosion, SpawnParticle,
+                                (pos, kind) => _world.Pickups.Add(new PickupItem { Pos = pos, Vel = new Vector2(0, -240f), Kind = kind }),
+                                (pos, txt, col) => SpawnPopup(pos, txt, col, 2), _sfx, out bool collapsed);
+                            if (collapsed) { AddScore(1000); AddShake(11f); }
+                            if (p.Kind != WeaponType.Shotgun && p.Kind != WeaponType.FlameShot) p.Alive = false;
+                            break;
+                        }
+
+                if (p.Alive)
                     foreach (var c in _world.Crates)
                         if (c.Alive && pBox.Intersects(c.Bounds)) { DamageCrate(c, p.Damage); p.Alive = false; break; }
 
@@ -641,7 +655,7 @@ public sealed class MetalSlugGame : Game
                 {
                     if (p.IsGrenade || p.Kind == WeaponType.RocketLauncher || p.IsSlugCannon) SpawnExplosion(p.Pos, 1.3f);
                     else SpawnParticle(p.Pos, new Vector2(-120f, -90f), p.SparkColor, 6f);
-                    int dealt = _world.Boss.ApplyTacticalDamage(p.Pos, p.Damage, p.WeakSpotMult, p.ArmorMult, p.PiercesArmor, AddShake, (pos, txt, col) => SpawnPopup(pos, txt, col, 2), _sfx);
+                    int dealt = _world.Boss.ApplyTacticalDamage(p.Pos, p.Damage, p.WeakSpotMult, p.ArmorMult, p.PiercesArmor, SpawnExplosion, AddShake, (pos, txt, col) => SpawnPopup(pos, txt, col, 2), _sfx);
                     AddScore(dealt * 25);
                     p.Alive = false;
                 }
@@ -714,12 +728,20 @@ public sealed class MetalSlugGame : Game
             foreach (var m in _world.Mechs)
                 if (m.Alive && Vector2.Distance(m.Pos + new Vector2(0, -60), pos) <= radius + 72f)
                 { bool was = m.Alive; m.TakeDamage(damage, SpawnExplosion, _sfx); if (was && !m.Alive) OnHeavyVehicleDestroyed(m.Pos); }
+            foreach (var bldg in _world.Buildings)
+                if (!bldg.IsDestroyed && Vector2.Distance(bldg.Pos + new Vector2(0, -70), pos) <= radius + 82f)
+                {
+                    bldg.TakeDamage(damage, SpawnExplosion, SpawnParticle,
+                        (lp, lk) => _world.Pickups.Add(new PickupItem { Pos = lp, Vel = new Vector2(0, -240f), Kind = lk }),
+                        (pp, pt, pc) => SpawnPopup(pp, pt, pc, 2), _sfx, out bool collapsed);
+                    if (collapsed) { AddScore(1000); AddShake(11f); }
+                }
             foreach (var h in _world.Helicopters)
                 if (h.Alive && Vector2.Distance(h.Pos, pos) <= radius + 75f)
                 { bool was = h.Alive; h.TakeDamage(damage, SpawnExplosion, _sfx); if (was && !h.Alive) OnHeavyVehicleDestroyed(h.Pos); }
             if (_world.Boss.Active && !_world.Boss.Defeated && Vector2.Distance(_world.Boss.Pos + new Vector2(0, -110), pos) <= radius + 148f)
             {
-                int dealt = _world.Boss.ApplyTacticalDamage(pos, damage, weakMult, armorMult, piercesArmor, AddShake, (p, t, c) => SpawnPopup(p, t, c, 2), _sfx);
+                int dealt = _world.Boss.ApplyTacticalDamage(pos, damage, weakMult, armorMult, piercesArmor, SpawnExplosion, AddShake, (p, t, c) => SpawnPopup(p, t, c, 2), _sfx);
                 AddScore(dealt * 30);
             }
         }
@@ -851,23 +873,24 @@ public sealed class MetalSlugGame : Game
         foreach (var p in _projectiles)
         {
             float angle = p.IsGrenade ? p.Rotation : MathF.Atan2(p.Vel.Y, p.Vel.X);
-            if (_atlas.HasWeapons)
+            int col;
+            float h;
+            Color tint = Color.White;
+
+            if (p.IsGrenade) { col = 4; h = 28f; }
+            else if (p.IsTankShell) { col = 5; h = p.IsSlugCannon ? 34f : 28f; tint = p.IsSlugCannon ? Color.Gold : Color.White; }
+            else if (!p.FromPlayer) { col = 0; h = 18f; tint = new Color(255, 110, 85); }
+            else if (p.Kind == WeaponType.Shotgun) { col = 1; h = 64f; }
+            else if (p.Kind == WeaponType.RocketLauncher) { col = 2; h = 30f; }
+            else if (p.Kind == WeaponType.FlameShot)
             {
-                int row = 2;
-                int col;
-                float h;
-                Color tint = Color.White;
-
-                if (p.IsGrenade) { col = 5 + ((int)(_worldTime * 12f) % 3); h = 26f; }
-                else if (p.IsTankShell) { col = 4; h = p.IsSlugCannon ? 34f : 28f; tint = p.IsSlugCannon ? Color.Gold : Color.OrangeRed; }
-                else if (!p.FromPlayer) { col = 3; h = 18f; tint = Color.OrangeRed; }
-                else if (p.Kind == WeaponType.Shotgun) { row = 1; col = 3; h = 64f; }
-                else if (p.Kind == WeaponType.RocketLauncher) { col = 0; h = 32f; }
-                else if (p.Kind == WeaponType.FlameShot) { col = 8 + ((int)(_worldTime * 14f) % 5); h = 42f; }
-                else { col = 3; h = p.Kind == WeaponType.SlugVulcan ? 24f : (p.Kind == WeaponType.HeavyMachine ? 20f : 16f); }
-
-                SpriteAtlasManager.DrawCentered(_sb, _atlas.WeaponsSheet, SpriteAtlasManager.GetRect(_atlas.WeaponsRows, row, col), p.Pos, h, angle, false, false, tint);
+                col = 3;
+                float age = 1f - (p.Life / Math.Max(0.01f, p.MaxLife));
+                h = 34f + age * 26f;
             }
+            else { col = 0; h = p.Kind == WeaponType.SlugVulcan ? 22f : (p.Kind == WeaponType.HeavyMachine ? 18f : 15f); }
+
+            _atlas.DrawCenteredById(_sb, (SpriteId)((int)SpriteId.ProjBullet + col), p.Pos, h, angle, false, false, tint);
         }
 
         foreach (var pt in _particles)
@@ -879,11 +902,8 @@ public sealed class MetalSlugGame : Game
 
         foreach (var ex in _explosions)
         {
-            if (_atlas.HasVehFx)
-            {
-                int col = Math.Clamp(ex.FrameIndex, 0, 7);
-                SpriteAtlasManager.DrawCentered(_sb, _atlas.VehFxSheet, SpriteAtlasManager.GetRect(_atlas.VehFxRows, 3, col), ex.Pos, 134f * ex.Scale, 0f, false, false, Color.White);
-            }
+            int col = Math.Clamp(ex.FrameIndex, 0, 7);
+            _atlas.DrawCenteredById(_sb, (SpriteId)((int)SpriteId.FxExplosion0 + col), ex.Pos, 134f * ex.Scale, 0f, false, false, Color.White);
         }
 
         foreach (var pop in _popups)
@@ -954,9 +974,9 @@ public sealed class MetalSlugGame : Game
         if (_screen == GameScreenState.Title)
         {
             _sb.Draw(px, new Rectangle(0, 0, _virtualW, VirtualH), Color.Black * 0.62f);
-            PixelFont.DrawCentered(_sb, px, "METAL SLUG C#  V5.0", _virtualW / 2f, 145, Color.Gold, 7);
-            PixelFont.DrawCentered(_sb, px, "MODULAR MULTI-PART ENGINE + RIDEABLE METAL SLUG", _virtualW / 2f, 240, Color.Orange, 3);
-            PixelFont.DrawCentered(_sb, px, "650+ SPRITE PARTS | 3-LAYER PARALLAX | MECH + HELI + BOSS", _virtualW / 2f, 300, Color.LightSkyBlue, 2);
+            PixelFont.DrawCentered(_sb, px, "METAL SLUG C#  V8.0", _virtualW / 2f, 145, Color.Gold, 7);
+            PixelFont.DrawCentered(_sb, px, "HIDDEN-ID ENGINE + DESTRUCTIBLE BUILDINGS & BOSS PARTS", _virtualW / 2f, 240, Color.Orange, 3);
+            PixelFont.DrawCentered(_sb, px, "10-FRAME REBEL ACTIONS | PIXEL-VERIFIED IDS | ZERO SWAP BUGS", _virtualW / 2f, 300, Color.LightSkyBlue, 2);
             if ((int)(_uiBlinkTimer * 3.5f) % 2 == 0)
                 PixelFont.DrawCentered(_sb, px, "TAP SCREEN TO START!", _virtualW / 2f, 430, Color.Yellow, 4);
         }
